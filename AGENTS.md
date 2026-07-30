@@ -65,7 +65,8 @@ dotnet docfx build ./docs/docfx.json --warningsAsErrors
 - Enable `#nullable enable` in new/modified files
 - Never use `async void`, `.Result`, or `.Wait()` — these cause deadlocks
 - Always pass `CancellationToken` through async call chains
-- A single type per file, with the file name matching the type name
+- Always keep one type in each file, with the file name matching the type name
+- Manage all NuGet package versions centrally in `Directory.Packages.props`
 
 ### API Design
 
