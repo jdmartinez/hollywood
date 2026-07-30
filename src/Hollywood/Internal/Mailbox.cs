@@ -4,14 +4,6 @@ using System.Threading.Channels;
 
 namespace Hollywood;
 
-internal class Envelope(
-    object message,
-    IActorRef sender)
-{
-    internal object Message { get; } = message;
-    internal IActorRef Sender { get; } = sender;
-}
-
 internal sealed class Mailbox
 {
     private readonly Channel<Envelope> _channel = Channel.CreateUnbounded<Envelope>(

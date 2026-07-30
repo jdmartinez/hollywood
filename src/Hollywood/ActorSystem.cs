@@ -5,7 +5,7 @@ using System.Collections.Concurrent;
 namespace Hollywood;
 
 /// <summary>
-/// Owns local actors and their lifecycle.
+/// An actor system owns local actors and their lifecycle.
 /// </summary>
 public sealed class ActorSystem : IAsyncDisposable
 {
@@ -24,24 +24,21 @@ public sealed class ActorSystem : IAsyncDisposable
     /// <summary>
     /// Creates a direct actor system.
     /// </summary>
-    /// <param name="configure">The optional configuration action.</param>
-    /// <returns>The actor system.</returns>
-    public static ActorSystem Create(
-        Action<HollywoodConfigurationBuilder>? configure = null)
-    {
-        var configuration = new HollywoodConfigurationBuilder();
-        configure?.Invoke(configuration);
-        return new ActorSystem(configuration.ActorCellFactory);
-    }
+    /// <returns>The operation returns a new actor system.</returns>
+    public static ActorSystem Create() => new(
+        static (name, factory, stopped) => new ActorCell(
+            name,
+            factory,
+            stopped));
 
     /// <summary>
     /// Spawns one actor with a retained factory.
     /// </summary>
-    /// <param name="name">The actor name.</param>
-    /// <param name="factory">The actor factory.</param>
-    /// <param name="cancellationToken">The startup cancellation token.</param>
-    /// <returns>The ready actor reference.</returns>
-    public async Task<IActorRef> SpawnAsync(
+    /// <param name="name">The caller supplies this actor name.</param>
+    /// <param name="factory">The system retains this actor factory.</param>
+    /// <param name="cancellationToken">The caller can cancel the spawn wait.</param>
+    /// <returns>The operation returns the ready actor reference.</returns>
+    public Task<IActorRef> SpawnAsync(
         string name,
         Func<Actor> factory,
         CancellationToken cancellationToken = default)
@@ -61,21 +58,13 @@ public sealed class ActorSystem : IAsyncDisposable
             }
         }
 
-        try
-        {
-            return await cell.StartAsync(cancellationToken);
-        }
-        catch
-        {
-            await cell.StopAsync();
-            throw;
-        }
+        return cell.StartAsync(cancellationToken);
     }
 
     /// <summary>
     /// Stops all actors and releases runtime resources.
     /// </summary>
-    /// <returns>The asynchronous operation.</returns>
+    /// <returns>The operation stops all actors.</returns>
     public ValueTask DisposeAsync()
     {
         lock (_gate)
@@ -95,7 +84,7 @@ public sealed class ActorSystem : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(name);
         if (string.IsNullOrWhiteSpace(name)
             || !string.Equals(name, name.Trim(), StringComparison.Ordinal)
-            || string.Equals(name, ActorRefs.Nobody.Name, StringComparison.Ordinal))
+            || string.Equals(name, "$nobody", StringComparison.Ordinal))
         {
             throw new ArgumentException("The actor name is invalid.", nameof(name));
         }

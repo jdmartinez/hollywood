@@ -1,15 +1,6 @@
 #nullable enable
 
-using System.Diagnostics;
-
 namespace Hollywood;
-
-internal enum ActorCellState
-{
-    Accepting,
-    Stopping,
-    Stopped
-}
 
 internal class ActorCell
 {
@@ -43,22 +34,20 @@ internal class ActorCell
     {
         lock (_gate)
         {
-            _loop ??= RunAsync(cancellationToken);
+            _loop ??= RunAsync();
         }
 
         return AwaitReadyAsync(cancellationToken);
     }
 
-    internal virtual void Send(object message, IActorRef sender)
+    internal virtual void Send(object message)
     {
         lock (_gate)
         {
-            if (_state != ActorCellState.Accepting)
+            if (_state == ActorCellState.Accepting)
             {
-                return;
+                _mailbox.Enqueue(CreateEnvelope(message));
             }
-
-            _mailbox.Enqueue(CreateEnvelope(message, sender));
         }
     }
 
@@ -76,14 +65,10 @@ internal class ActorCell
         return _stopped.Task;
     }
 
-    protected virtual Envelope CreateEnvelope(object message, IActorRef sender) =>
-        new(message, sender);
+    protected virtual Envelope CreateEnvelope(object message) => new(message);
 
-    protected virtual async ValueTask ProcessAsync(Envelope envelope)
-    {
-        using var invocation = ActorInvocation.Enter(Self, envelope.Sender);
-        await _actor!.DispatchAsync(envelope.Message);
-    }
+    protected virtual ValueTask ProcessAsync(Envelope envelope) =>
+        _actor!.DispatchAsync(envelope.Message);
 
     private async Task<IActorRef> AwaitReadyAsync(CancellationToken cancellationToken)
     {
@@ -98,22 +83,15 @@ internal class ActorCell
         }
     }
 
-    private async Task RunAsync(CancellationToken cancellationToken)
+    private async Task RunAsync()
     {
         await Task.Yield();
-        Exception? startupFailure = null;
 
         try
         {
-            using (ActorInvocation.Enter(Self, ActorRefs.Nobody))
-            {
-                _actor = _actorFactory()
-                    ?? throw new InvalidOperationException(
-                        "The actor factory returned null.");
-                _actor.Initialize(Self);
-                await _actor.StartAsync(cancellationToken);
-            }
-
+            _actor = _actorFactory()
+                ?? throw new InvalidOperationException(
+                    "The actor factory returned null.");
             _ready.TrySetResult(Self);
 
             while (await _mailbox.WaitToReadAsync())
@@ -137,17 +115,7 @@ internal class ActorCell
         }
         catch (Exception exception)
         {
-            if (!_ready.TrySetException(exception))
-            {
-                Trace.TraceError(
-                    "Actor '{0}' stopped after failure: {1}",
-                    Name,
-                    exception.GetType().FullName);
-            }
-            else
-            {
-                startupFailure = exception;
-            }
+            _ready.TrySetException(exception);
         }
         finally
         {
@@ -155,25 +123,6 @@ internal class ActorCell
             {
                 _state = ActorCellState.Stopping;
                 _mailbox.Complete();
-            }
-
-            if (_actor is not null)
-            {
-                try
-                {
-                    using var invocation = ActorInvocation.Enter(Self, ActorRefs.Nobody);
-                    await _actor.StopAsync();
-                }
-                catch (Exception exception)
-                {
-                    if (startupFailure is null)
-                    {
-                        Trace.TraceError(
-                            "Actor '{0}' cleanup failed: {1}",
-                            Name,
-                            exception.GetType().FullName);
-                    }
-                }
             }
 
             _mailbox.Discard();
