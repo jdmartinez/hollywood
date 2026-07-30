@@ -1,0 +1,743 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Arquitectura local del modelo de actores</title>
+  <style>
+    :root {
+      --ink: #cbccc6;
+      --muted: #8a9199;
+      --paper: #1f2430;
+      --panel: #242936;
+      --line: #3a4354;
+      --navy: #171b24;
+      --cyan: #5ccfe6;
+      --cyan-soft: #263b46;
+      --orange: #ffa759;
+      --orange-soft: #463a32;
+      --yellow: #ffd580;
+      --green: #bae67e;
+      --green-soft: #314338;
+      --red: #f28779;
+      --red-soft: #49343a;
+      --shadow: 0 12px 32px rgb(0 0 0 / 30%);
+      --radius: 18px;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 12% 8%, rgb(92 207 230 / 9%), transparent 24rem),
+        linear-gradient(180deg, #171b24 0, var(--paper) 45rem);
+      font: 16px/1.55 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    button { font: inherit; }
+
+    button:focus-visible,
+    summary:focus-visible {
+      outline: 3px solid var(--yellow);
+      outline-offset: 3px;
+    }
+
+    .wrap { width: min(1180px, calc(100% - 32px)); margin-inline: auto; }
+
+    header {
+      color: var(--ink);
+      background: var(--navy);
+      border-bottom: 5px solid var(--orange);
+      overflow: hidden;
+    }
+
+    .hero {
+      position: relative;
+      padding: clamp(48px, 9vw, 104px) 0 64px;
+    }
+
+    .hero::after {
+      position: absolute;
+      right: -5rem;
+      bottom: -8rem;
+      width: 25rem;
+      height: 25rem;
+      border: 3.5rem solid rgb(92 207 230 / 6%);
+      border-radius: 50%;
+      content: "";
+    }
+
+    .eyebrow {
+      margin: 0 0 12px;
+      color: var(--cyan);
+      font-size: .78rem;
+      font-weight: 800;
+      letter-spacing: .14em;
+      text-transform: uppercase;
+    }
+
+    h1, h2, h3, p { margin-top: 0; }
+    h1 { max-width: 850px; margin-bottom: 18px; font-size: clamp(2.25rem, 6vw, 5rem); line-height: .98; letter-spacing: -.055em; }
+    h2 { margin-bottom: 10px; font-size: clamp(1.7rem, 4vw, 2.7rem); line-height: 1.08; letter-spacing: -.035em; }
+    h3 { margin-bottom: 8px; line-height: 1.2; }
+
+    .lede { max-width: 760px; margin-bottom: 24px; color: var(--muted); font-size: clamp(1.05rem, 2vw, 1.28rem); }
+
+    .status-note {
+      display: inline-flex;
+      gap: 10px;
+      align-items: center;
+      max-width: 760px;
+      padding: 10px 14px;
+      color: var(--navy);
+      background: var(--yellow);
+      border-radius: 999px;
+      font-size: .9rem;
+      font-weight: 750;
+    }
+
+    .status-note::before { content: "●"; }
+
+    main { padding-block: 72px; }
+    section + section { margin-top: 88px; }
+    .section-head { max-width: 790px; margin-bottom: 28px; }
+    .section-head p { color: var(--muted); font-size: 1.05rem; }
+
+    .architecture {
+      display: grid;
+      grid-template-columns: 1fr auto 1.35fr auto 1fr;
+      gap: 14px;
+      align-items: stretch;
+    }
+
+    .arch-column { display: grid; gap: 12px; align-content: center; }
+    .arch-arrow { display: grid; place-items: center; color: var(--orange); font-size: 1.8rem; font-weight: 900; }
+
+    .node {
+      position: relative;
+      padding: 18px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      box-shadow: 0 4px 12px rgb(0 0 0 / 22%);
+      transition: border-color .2s, box-shadow .2s, transform .2s;
+    }
+
+    .node strong { display: block; margin-bottom: 4px; }
+    .node small { display: block; color: var(--muted); line-height: 1.35; }
+    .node.public::before, .node.internal::before {
+      display: inline-block;
+      margin-bottom: 8px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: .68rem;
+      font-weight: 800;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+    .node.public::before { color: var(--cyan); background: var(--cyan-soft); content: "Público"; }
+    .node.internal::before { color: var(--orange); background: var(--orange-soft); content: "Interno"; }
+    .node.cell { padding: 20px; background: #202631; border: 2px solid var(--cyan); }
+    .cell-parts { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 14px; }
+    .cell-parts .node { min-height: 106px; padding: 13px; box-shadow: none; }
+    .store-link { grid-column: 1 / -1; }
+
+    .flow-label {
+      padding: 6px 9px;
+      color: var(--muted);
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      font-size: .72rem;
+      font-weight: 700;
+      text-align: center;
+    }
+
+    .explorer {
+      overflow: hidden;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      box-shadow: var(--shadow);
+    }
+
+    .operation-bar {
+      display: flex;
+      gap: 8px;
+      padding: 16px;
+      overflow-x: auto;
+      background: var(--navy);
+    }
+
+    .operation-bar button {
+      flex: 1 0 auto;
+      padding: 10px 18px;
+      color: var(--ink);
+      background: transparent;
+      border: 1px solid rgb(203 204 198 / 30%);
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .operation-bar button[aria-pressed="true"] { color: var(--navy); background: var(--yellow); border-color: var(--yellow); font-weight: 800; }
+
+    .lab {
+      display: grid;
+      grid-template-columns: minmax(0, 1.1fr) minmax(310px, .9fr);
+      min-height: 530px;
+    }
+
+    .stage { padding: clamp(20px, 4vw, 38px); border-right: 1px solid var(--line); }
+    .stage-top { display: flex; gap: 16px; justify-content: space-between; align-items: start; margin-bottom: 22px; }
+    .stage-top p { margin: 0; color: var(--muted); font-size: .9rem; }
+
+    .state-machine { display: flex; align-items: center; margin-bottom: 30px; }
+    .state-pill { flex: 1; padding: 8px 10px; color: var(--muted); background: #2a303d; border: 1px solid var(--line); border-radius: 999px; font-size: .78rem; font-weight: 800; text-align: center; }
+    .state-pill.active[data-state="Accepting"] { color: var(--navy); background: var(--green); border-color: var(--green); }
+    .state-pill.active[data-state="Stopping"] { color: var(--navy); background: var(--yellow); border-color: var(--yellow); }
+    .state-pill.active[data-state="Stopped"] { color: var(--navy); background: var(--red); border-color: var(--red); }
+    .state-line { width: 24px; height: 2px; background: var(--line); }
+
+    .runtime-map {
+      display: grid;
+      grid-template-columns: 1fr 34px 1.25fr;
+      grid-template-areas:
+        "caller arrow cell"
+        "store store cell";
+      gap: 18px 8px;
+      align-items: center;
+    }
+
+    .runtime-box {
+      min-height: 112px;
+      padding: 16px;
+      background: #202631;
+      border: 2px solid transparent;
+      border-radius: 14px;
+    }
+    .runtime-box h3 { font-size: 1rem; }
+    .runtime-box p { margin-bottom: 0; color: var(--muted); font-size: .86rem; }
+    .runtime-box.active { background: var(--cyan-soft); border-color: var(--cyan); box-shadow: 0 0 0 5px rgb(92 207 230 / 12%); transform: translateY(-2px); }
+    .runtime-box[data-box="caller"] { grid-area: caller; }
+    .runtime-box[data-box="store"] { grid-area: store; }
+    .runtime-cell { grid-area: cell; min-height: 300px; padding: 16px; background: #1b202a; border: 2px solid var(--line); border-radius: 18px; }
+    .runtime-cell.active { border-color: var(--orange); box-shadow: 0 0 0 5px rgb(255 167 89 / 12%); }
+    .runtime-arrow { grid-area: arrow; color: var(--orange); font-size: 1.7rem; text-align: center; }
+
+    .identity-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 14px; }
+    .identity-chip { padding: 4px 8px; color: var(--ink); background: var(--line); border-radius: 6px; font: 700 .72rem/1.3 ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .identity-chip::after { margin-left: 5px; color: var(--cyan); content: "estable"; font: 600 .62rem/1 system-ui, sans-serif; text-transform: uppercase; }
+
+    .inside-cell { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .inside-cell .runtime-box { min-height: 128px; background: var(--panel); }
+    .queue { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 10px; min-height: 28px; }
+    .envelope { width: 25px; height: 25px; color: var(--navy); background: var(--orange); border-radius: 5px; font-size: .7rem; font-weight: 900; line-height: 25px; text-align: center; }
+    .queue-empty { color: var(--muted); font-size: .75rem; }
+    .actor-version { display: inline-block; margin-top: 8px; padding: 5px 8px; color: var(--orange); background: var(--orange-soft); border-radius: 6px; font: 800 .78rem ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .actor-version.changed { animation: pop .35s ease-out; }
+
+    .step-panel { display: flex; flex-direction: column; padding: clamp(20px, 4vw, 36px); }
+    .step-count { color: var(--orange); font-size: .75rem; font-weight: 900; letter-spacing: .12em; text-transform: uppercase; }
+    .step-panel h3 { margin: 10px 0; font-size: clamp(1.35rem, 3vw, 2rem); }
+    .step-copy { min-height: 145px; color: var(--muted); }
+    .fact { margin-top: auto; padding: 12px 14px; background: #202631; border-left: 4px solid var(--cyan); border-radius: 0 10px 10px 0; font-size: .86rem; }
+    .fact strong { color: var(--ink); }
+    .progress { display: flex; gap: 7px; margin: 22px 0 16px; }
+    .dot { width: 9px; height: 9px; background: var(--line); border-radius: 50%; }
+    .dot.done { background: var(--cyan); }
+    .dot.current { width: 25px; background: var(--orange); border-radius: 99px; }
+
+    .playback { display: grid; grid-template-columns: auto auto 1fr auto; gap: 8px; }
+    .playback button {
+      min-height: 42px;
+      padding: 8px 12px;
+      color: var(--ink);
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      cursor: pointer;
+    }
+    .playback button:hover:not(:disabled) { border-color: var(--orange); }
+    .playback button:disabled { cursor: not-allowed; opacity: .42; }
+    .playback .auto { color: var(--navy); background: var(--cyan); border-color: var(--cyan); }
+    .playback .auto[aria-pressed="true"] { background: var(--orange); border-color: var(--orange); }
+
+    .identity-demo { display: grid; grid-template-columns: 1fr auto 1fr; gap: 18px; align-items: center; }
+    .identity-card { padding: 24px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+    .identity-card h3 { display: flex; justify-content: space-between; gap: 10px; }
+    .identity-card h3 span { color: var(--muted); font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; }
+    .identity-list { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 18px 0 0; }
+    .identity-list dt { color: var(--muted); }
+    .identity-list dd { margin: 0; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-weight: 800; }
+    .same { color: var(--green); }
+    .different { color: var(--orange); }
+    .restart-symbol { color: var(--orange); font-size: 2.2rem; font-weight: 900; }
+    .identity-rule { margin-top: 18px; padding: 15px; color: var(--ink); background: var(--navy); border-radius: 12px; text-align: center; }
+
+    .three-columns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    .summary-card { padding: 22px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+    .summary-card.closed { border-top: 5px solid var(--green); }
+    .summary-card.limit { border-top: 5px solid var(--yellow); }
+    .summary-card.open { border-top: 5px solid var(--orange); }
+    .summary-card ul { margin: 14px 0 0; padding-left: 20px; }
+    .summary-card li + li { margin-top: 8px; }
+    .tag { display: inline-block; padding: 3px 7px; border-radius: 5px; font-size: .7rem; font-weight: 900; letter-spacing: .07em; text-transform: uppercase; }
+    .tag.closed { color: var(--green); background: var(--green-soft); }
+    .tag.limit { color: var(--yellow); background: #403d32; }
+    .tag.open { color: var(--orange); background: var(--orange-soft); }
+
+    details { margin-top: 18px; padding: 0 16px; background: #202631; border-radius: 12px; }
+    summary { padding: 14px 0; cursor: pointer; font-weight: 800; }
+    details p { padding-bottom: 14px; color: var(--muted); }
+
+    footer { margin-top: 88px; padding: 28px 0; color: var(--muted); background: var(--navy); }
+    footer p { margin: 0; }
+
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+    @keyframes pop { 50% { transform: scale(1.12); } }
+
+    @media (max-width: 850px) {
+      .architecture { grid-template-columns: 1fr; }
+      .arch-arrow { transform: rotate(90deg); }
+      .lab { grid-template-columns: 1fr; }
+      .stage { border-right: 0; border-bottom: 1px solid var(--line); }
+      .three-columns { grid-template-columns: 1fr; }
+      .identity-demo { grid-template-columns: 1fr; }
+      .restart-symbol { transform: rotate(90deg); text-align: center; }
+    }
+
+    @media (max-width: 560px) {
+      .wrap { width: min(100% - 20px, 1180px); }
+      main { padding-block: 48px; }
+      section + section { margin-top: 64px; }
+      .status-note { align-items: start; border-radius: 14px; }
+      .runtime-map { grid-template-columns: 1fr; grid-template-areas: "caller" "arrow" "cell" "store"; }
+      .runtime-arrow { transform: rotate(90deg); }
+      .inside-cell { grid-template-columns: 1fr; }
+      .state-pill { padding-inline: 4px; font-size: .68rem; }
+      .state-line { width: 10px; }
+      .playback { grid-template-columns: 1fr 1fr; }
+      .playback .auto { grid-column: 1 / -1; }
+      .stage-top { display: block; }
+      .stage-top p { margin-top: 8px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="hero wrap">
+      <p class="eyebrow">Runtime local · C# · .NET 10</p>
+      <h1>Una identidad estable.<br>Una instancia reemplazable.</h1>
+      <p class="lede">Explora cómo una referencia opaca envía mensajes a una celda que conserva identidad, orden y ciclo de vida.</p>
+      <p class="status-note">Arquitectura aceptada. El runtime todavía no está implementado.</p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section aria-labelledby="overview-title">
+      <div class="section-head">
+        <p class="eyebrow">01 · Vista general</p>
+        <h2 id="overview-title">La aplicación ve una interfaz pequeña</h2>
+        <p>La coordinación compleja queda dentro de <strong>ActorCell</strong>. La aplicación nunca recibe la instancia mutable del actor.</p>
+      </div>
+
+      <div class="architecture" aria-label="Mapa de componentes del runtime local">
+        <div class="arch-column">
+          <article class="node public">
+            <strong>Application</strong>
+            <small>Obtiene actores por rol. Envía mensajes. Inicia y detiene identidades.</small>
+          </article>
+          <article class="node public">
+            <strong>ActorRegistry</strong>
+            <small>Índice de roles de escritura única. No posee el ciclo de vida.</small>
+          </article>
+        </div>
+        <div class="arch-arrow" aria-hidden="true">→</div>
+        <div class="arch-column">
+          <article class="node public">
+            <strong>ActorSystem</strong>
+            <small>Reserva nombres, crea celdas, detiene actores y apaga el runtime.</small>
+          </article>
+          <article class="node public">
+            <strong>IActorRef</strong>
+            <small>Referencia opaca y estable. Expone Tell, Ask y Name.</small>
+          </article>
+          <article class="node cell internal">
+            <strong>ActorCell</strong>
+            <small>Posee una identidad, un bucle y la instancia actual.</small>
+            <div class="cell-parts">
+              <div class="node internal"><strong>Mailbox</strong><small>Channel&lt;Envelope&gt; sin límite. FIFO y un lector.</small></div>
+              <div class="node internal"><strong>actor</strong><small>Una instancia mutable. Puede cambiar tras restart.</small></div>
+            </div>
+          </article>
+        </div>
+        <div class="arch-arrow" aria-hidden="true">→</div>
+        <div class="arch-column">
+          <span class="flow-label">LoadAsync / SaveAsync</span>
+          <article class="node public store-link">
+            <strong>IActorStateStore</strong>
+            <small>Seam de snapshots. El adaptador de aplicación serializa y accede al almacenamiento.</small>
+          </article>
+          <span class="flow-label">una instantánea actual por clave</span>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="explorer-title">
+      <div class="section-head">
+        <p class="eyebrow">02 · Recorrido interactivo</p>
+        <h2 id="explorer-title">Sigue un mensaje y el ciclo de vida</h2>
+        <p>Selecciona una operación. Usa los controles para avanzar paso a paso o iniciar la reproducción automática.</p>
+      </div>
+
+      <div class="explorer">
+        <nav class="operation-bar" aria-label="Operaciones del actor">
+          <button type="button" data-operation="tell" aria-pressed="true">Tell</button>
+          <button type="button" data-operation="ask" aria-pressed="false">Ask&lt;T&gt;</button>
+          <button type="button" data-operation="spawn" aria-pressed="false">Spawn / Recovery</button>
+          <button type="button" data-operation="restart" aria-pressed="false">Restart</button>
+          <button type="button" data-operation="stop" aria-pressed="false">Stop</button>
+        </nav>
+
+        <div class="lab">
+          <div class="stage" aria-label="Estado visual del runtime">
+            <div class="stage-top">
+              <div>
+                <strong>ActorCell · counter</strong>
+                <p>Estado compartido visible</p>
+              </div>
+              <span class="tag closed" id="state-badge">Accepting</span>
+            </div>
+
+            <div class="state-machine" aria-label="Estados de ActorCell">
+              <span class="state-pill active" data-state="Accepting">Accepting</span>
+              <span class="state-line" aria-hidden="true"></span>
+              <span class="state-pill" data-state="Stopping">Stopping</span>
+              <span class="state-line" aria-hidden="true"></span>
+              <span class="state-pill" data-state="Stopped">Stopped</span>
+            </div>
+
+            <div class="runtime-map">
+              <div class="runtime-box" data-box="caller">
+                <h3 id="caller-title">Application</h3>
+                <p id="caller-copy">Invoca una operación mediante la referencia.</p>
+              </div>
+              <div class="runtime-arrow" aria-hidden="true">→</div>
+              <div class="runtime-cell" data-box="cell">
+                <h3>ActorCell</h3>
+                <div class="identity-row" aria-label="Identidad estable">
+                  <span class="identity-chip">cell-01</span>
+                  <span class="identity-chip">ref-A17</span>
+                  <span class="identity-chip">counter</span>
+                </div>
+                <div class="inside-cell">
+                  <div class="runtime-box" data-box="mailbox">
+                    <h3>Mailbox</h3>
+                    <p id="mailbox-copy">Lista para recibir.</p>
+                    <div class="queue" id="queue" aria-label="Mensajes pendientes"></div>
+                  </div>
+                  <div class="runtime-box" data-box="actor">
+                    <h3>actor</h3>
+                    <p id="actor-copy">Instancia mutable actual.</p>
+                    <span class="actor-version" id="actor-version">instancia v1</span>
+                  </div>
+                </div>
+              </div>
+              <div class="runtime-box" data-box="store">
+                <h3>Snapshot store</h3>
+                <p id="store-copy">Clave: counter · NotFound o último snapshot válido.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="step-panel">
+            <span class="step-count" id="step-count">Paso 1 de 5</span>
+            <h3 id="step-title">Tell valida la entrada</h3>
+            <p class="step-copy" id="step-copy">La referencia rechaza un mensaje nulo. El overload de dos argumentos también rechaza un sender nulo.</p>
+            <p class="fact" id="step-fact"><strong>Regla:</strong> Tell no llama al actor ni espera una confirmación.</p>
+            <div class="progress" id="progress" aria-hidden="true"></div>
+            <div class="playback" aria-label="Controles del recorrido">
+              <button type="button" id="previous" aria-label="Paso anterior">← Anterior</button>
+              <button type="button" id="next">Siguiente →</button>
+              <button type="button" id="reset">Reiniciar</button>
+              <button type="button" class="auto" id="autoplay" aria-pressed="false">▶ Reproducir</button>
+            </div>
+            <p class="sr-only" id="announcer" aria-live="polite" aria-atomic="true"></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="identity-title">
+      <div class="section-head">
+        <p class="eyebrow">03 · Restart</p>
+        <h2 id="identity-title">Restart cambia la instancia, no la identidad</h2>
+        <p>La referencia conserva el destino lógico. Los mensajes pendientes siguen en el mismo mailbox.</p>
+      </div>
+
+      <div class="identity-demo">
+        <article class="identity-card">
+          <h3>Antes <span>instancia v1</span></h3>
+          <dl class="identity-list">
+            <dt>ActorCell</dt><dd>cell-01</dd>
+            <dt>IActorRef</dt><dd>ref-A17</dd>
+            <dt>Nombre</dt><dd>counter</dd>
+            <dt>Mailbox</dt><dd>mailbox-01</dd>
+            <dt>actor</dt><dd class="different">instancia v1</dd>
+          </dl>
+        </article>
+        <div class="restart-symbol" aria-label="reinicio">→</div>
+        <article class="identity-card">
+          <h3>Después <span>instancia v2</span></h3>
+          <dl class="identity-list">
+            <dt>ActorCell</dt><dd class="same">cell-01 ✓</dd>
+            <dt>IActorRef</dt><dd class="same">ref-A17 ✓</dd>
+            <dt>Nombre</dt><dd class="same">counter ✓</dd>
+            <dt>Mailbox</dt><dd class="same">mailbox-01 ✓</dd>
+            <dt>actor</dt><dd class="different">instancia v2 ↺</dd>
+          </dl>
+        </article>
+      </div>
+      <p class="identity-rule"><strong>Identidad de un spawn = celda + referencia + nombre + mailbox.</strong> La igualdad de referencia identifica ese spawn.</p>
+    </section>
+
+    <section aria-labelledby="rules-title">
+      <div class="section-head">
+        <p class="eyebrow">04 · Reglas del diseño</p>
+        <h2 id="rules-title">Invariantes, límites y decisiones abiertas</h2>
+        <p>Los límites de la primera versión son deliberados. Los temas abiertos no tienen una solución inferida aquí.</p>
+      </div>
+
+      <div class="three-columns">
+        <article class="summary-card closed">
+          <span class="tag closed">Cerrado</span>
+          <h3>Invariantes</h3>
+          <ul>
+            <li>Una celda procesa un solo mensaje cada vez.</li>
+            <li>El mailbox es FIFO. El orden se garantiza por pareja sender–receiver.</li>
+            <li>La entrega es como máximo una vez.</li>
+            <li>Restart conserva referencia, nombre, celda, mailbox y mensajes pendientes.</li>
+            <li>El mensaje que falla no se reintenta.</li>
+            <li>Stop deja terminar el mensaje ya seleccionado y no selecciona otro.</li>
+            <li>Un stop completo libera el nombre. Una nueva creación obtiene otra identidad.</li>
+            <li>Ask acepta solo la primera respuesta.</li>
+          </ul>
+        </article>
+
+        <article class="summary-card limit">
+          <span class="tag limit">Límite aceptado</span>
+          <h3>Primera versión</h3>
+          <ul>
+            <li>Solo funciona dentro de un proceso.</li>
+            <li>El mailbox no tiene límite y puede aumentar el uso de memoria.</li>
+            <li>No hay entrega garantizada, durable mailbox ni dead letters.</li>
+            <li>No hay cluster, remoting, discovery, rutas, jerarquía, routers ni watch.</li>
+            <li>No hay timers, stash, middleware, event sourcing ni supervisión configurable.</li>
+            <li>Ask no tiene timeout predeterminado. El caller aporta cancelación.</li>
+            <li>El store conserva una instantánea actual por clave. No guarda historial.</li>
+          </ul>
+        </article>
+
+        <article class="summary-card open">
+          <span class="tag open">Decisión abierta</span>
+          <h3>No inventar</h3>
+          <ul>
+            <li>Datos y formato de eventos de fallo.</li>
+            <li>Excepciones que entran en restart y política de fallos repetidos.</li>
+            <li>Fallo al crear o recuperar la instancia de reemplazo.</li>
+            <li>Punto de extensión para futuras políticas de restart.</li>
+            <li>División de paquetes y dependencias exactas.</li>
+            <li>Formato exacto del informe de <code>Unhandled</code>.</li>
+            <li>Escenarios finales de aceptación y consecuencias ADR detalladas.</li>
+          </ul>
+        </article>
+      </div>
+
+      <details>
+        <summary>Persistencia explícita: reglas clave</summary>
+        <p>Solo un <code>SnapshotActor</code> usa snapshots. La clave es el nombre en minúsculas invariantes. El actor decide cuándo guardar y valida lo restaurado. Una escritura fallida conserva el último snapshot confirmado y provoca restart. La aplicación posee serialización y almacenamiento.</p>
+      </details>
+      <details>
+        <summary>ActorRegistry y Hosting: reglas clave</summary>
+        <p>El registro publica referencias por rol y no controla su ciclo de vida. El servicio alojado crea actores en orden, espera su recuperación y detiene el sistema con el host. Un fallo inicial conserva el error original.</p>
+      </details>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <p><strong>Fuente:</strong> ACTOR_ARCHITECTURE.md · Diseño del runtime local aceptado.</p>
+    </div>
+  </footer>
+
+  <script>
+    const tours = {
+      tell: [
+        { title: "Tell valida la entrada", copy: "La referencia rechaza un mensaje nulo. El overload de dos argumentos también rechaza un sender nulo.", fact: "Tell no llama al actor ni espera una confirmación.", state: "Accepting", active: ["caller"], queue: 0 },
+        { title: "La referencia crea un Envelope", copy: "El mensaje y su sender entran juntos en el mailbox. El overload simple usa Self durante el comportamiento activo y Nobody fuera de él.", fact: "Nobody es un singleton no nulo que descarta mensajes válidos.", state: "Accepting", active: ["caller", "mailbox"], queue: 1 },
+        { title: "Tell retorna de inmediato", copy: "El caller continúa. No sabe cuándo se procesará el mensaje ni si su manejo tendrá éxito.", fact: "La entrega es como máximo una vez.", state: "Accepting", active: ["caller"], queue: 1 },
+        { title: "El gate selecciona el siguiente", copy: "El único lector toma el próximo Envelope FIFO. Los senders concurrentes no tienen un orden total.", fact: "Si la selección gana antes que stop, este mensaje puede terminar.", state: "Accepting", active: ["cell", "mailbox"], queue: 0 },
+        { title: "El actor procesa en serie", copy: "ActorCell establece Sender, abre el contexto, espera el comportamiento activo y después cierra el contexto.", fact: "La celda nunca ejecuta dos comportamientos al mismo tiempo.", state: "Accepting", active: ["cell", "actor"], queue: 0 }
+      ],
+      ask: [
+        { title: "Ask crea una referencia privada", copy: "Cada Ask<T> crea una referencia de respuesta y una Task<T> privadas.", fact: "Una petición nula se rechaza.", state: "Accepting", active: ["caller"], queue: 0, caller: "Caller + reply ref privada" },
+        { title: "La petición entra en el mailbox", copy: "El Envelope usa la referencia privada como Sender. Ask tiene la misma prioridad que Tell.", fact: "Un token ya cancelado impide que la petición se encole.", state: "Accepting", active: ["caller", "mailbox"], queue: 1, caller: "Task<T> en espera" },
+        { title: "El actor maneja la petición", copy: "El bucle selecciona la petición y el actor responde con Sender.Tell(response).", fact: "Un fallo y restart no completan Ask.", state: "Accepting", active: ["cell", "actor"], queue: 0, caller: "Task<T> en espera" },
+        { title: "La primera respuesta decide", copy: "Un valor asignable a T completa la tarea. Otro tipo la falla con InvalidCastException.", fact: "Las respuestas posteriores se descartan.", state: "Accepting", active: ["caller", "actor"], queue: 0, caller: "Task<T> completada" },
+        { title: "La cancelación solo detiene la espera", copy: "No quita trabajo del mailbox, no cancela al actor y no detiene el destino. Respuesta o cancelación: gana el primer evento.", fact: "No existe timeout predeterminado; el caller puede usar CancelAfter.", state: "Accepting", active: ["caller"], queue: 0, caller: "Caller posee cancelación" }
+      ],
+      spawn: [
+        { title: "Validar y reservar el nombre", copy: "ActorSystem valida el nombre y lo reserva antes de ejecutar la factory. La identidad usa comparación ordinal sin distinguir mayúsculas.", fact: "Un duplicado falla. No importa si la factory es igual.", state: "Accepting", active: ["caller", "cell"], queue: 0, actor: "pendiente" },
+        { title: "Crear celda y referencia", copy: "El spawn crea una ActorCell, una IActorRef, un mailbox y conserva la descripción de la factory.", fact: "La celda y la referencia definen una identidad nueva.", state: "Accepting", active: ["cell", "mailbox"], queue: 0, actor: "pendiente" },
+        { title: "Construir la instancia", copy: "La factory crea el actor. Self ya es válido y sus mensajes pueden esperar en el mailbox.", fact: "Una factory nula o fallida limpia todo y libera el nombre.", state: "Accepting", active: ["cell", "actor"], queue: 1 },
+        { title: "Recuperar si usa snapshots", copy: "Para SnapshotActor, la celda carga la clave counter. Found llama RestoreAsync; NotFound conserva el estado de construcción.", fact: "Los mensajes normales no se procesan durante recovery.", state: "Accepting", active: ["cell", "actor", "store"], queue: 1, store: "LoadAsync(\"counter\") → Found / NotFound" },
+        { title: "Publicar la referencia lista", copy: "SpawnAsync termina solo después de una construcción y una recuperación correctas.", fact: "Si falla el spawn inicial, no retorna una referencia y permite reutilizar el nombre.", state: "Accepting", active: ["caller", "cell"], queue: 1, caller: "Recibe ref-A17 estable" }
+      ],
+      restart: [
+        { title: "Falla un comportamiento", copy: "El mensaje fallido no se reintenta. Qué excepciones entran en este camino sigue siendo una decisión abierta.", fact: "La forma del evento de fallo también está abierta.", state: "Accepting", active: ["cell", "actor"], queue: 2 },
+        { title: "Limpiar la instancia fallida", copy: "ActorCell llama PostStopAsync en instancia v1. Un fallo del hook se informa, pero no impide el reemplazo.", fact: "Si stop gana durante esta limpieza, no se crea un reemplazo.", state: "Accepting", active: ["cell", "actor"], queue: 2 },
+        { title: "Crear una instancia nueva", copy: "La factory retenida crea instancia v2. Solo cambia el objeto actor.", fact: "Celda, referencia, nombre, mailbox y mensajes pendientes son los mismos.", state: "Accepting", active: ["cell", "actor"], queue: 2, actor: "instancia v2" },
+        { title: "Recuperar el último snapshot", copy: "Si v2 es SnapshotActor, carga el último snapshot válido. RestoreAsync puede elegir un comportamiento con Become.", fact: "El resultado de un fallo de creación o recovery del reemplazo está abierto.", state: "Accepting", active: ["cell", "actor", "store"], queue: 2, actor: "instancia v2", store: "LoadAsync(\"counter\") → último snapshot válido" },
+        { title: "Continuar el mismo mailbox", copy: "La nueva instancia vuelve a procesar los Envelopes pendientes, uno cada vez.", fact: "Restart restablece el comportamiento inicial ReceiveAsync, salvo que RestoreAsync llame Become.", state: "Accepting", active: ["cell", "mailbox", "actor"], queue: 1, actor: "instancia v2" }
+      ],
+      stop: [
+        { title: "Stop compite en el gate", copy: "StopAsync solicita la detención. La operación es idempotente.", fact: "Un token cancelado detiene la espera del caller, no la limpieza.", state: "Accepting", active: ["caller", "cell"], queue: 2 },
+        { title: "La celda deja de aceptar", copy: "Cuando stop gana, ActorCell pasa a Stopping y cierra el writer del mailbox.", fact: "No puede seleccionarse otro mensaje después de que stop gane.", state: "Stopping", active: ["cell", "mailbox"], queue: 2 },
+        { title: "Terminar el mensaje seleccionado", copy: "Si un mensaje ya había ganado el gate, el actor espera su comportamiento completo.", fact: "Stop no cancela un save activo.", state: "Stopping", active: ["cell", "actor"], queue: 2 },
+        { title: "Limpiar y descartar pendientes", copy: "La celda ejecuta PostStopAsync y descarta los Envelopes que quedan.", fact: "Los snapshots almacenados permanecen después de stop.", state: "Stopping", active: ["cell", "actor", "mailbox"], queue: 0 },
+        { title: "Liberar el nombre", copy: "ActorCell pasa a Stopped, libera counter y completa StopAsync.", fact: "Otro spawn con el mismo nombre crea una referencia nueva. La antigua nunca redirige.", state: "Stopped", active: ["caller", "cell"], queue: 0, actor: "sin instancia", caller: "StopAsync completado" }
+      ]
+    };
+
+    const operationButtons = [...document.querySelectorAll("[data-operation]")];
+    const boxes = [...document.querySelectorAll("[data-box]")];
+    const statePills = [...document.querySelectorAll(".state-pill")];
+    const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let operation = "tell";
+    let index = 0;
+    let timer = null;
+    let lastActor = "instancia v1";
+
+    const elements = {
+      stateBadge: document.querySelector("#state-badge"),
+      stepCount: document.querySelector("#step-count"),
+      title: document.querySelector("#step-title"),
+      copy: document.querySelector("#step-copy"),
+      fact: document.querySelector("#step-fact"),
+      progress: document.querySelector("#progress"),
+      previous: document.querySelector("#previous"),
+      next: document.querySelector("#next"),
+      reset: document.querySelector("#reset"),
+      autoplay: document.querySelector("#autoplay"),
+      announcer: document.querySelector("#announcer"),
+      queue: document.querySelector("#queue"),
+      actorVersion: document.querySelector("#actor-version"),
+      callerTitle: document.querySelector("#caller-title"),
+      callerCopy: document.querySelector("#caller-copy"),
+      mailboxCopy: document.querySelector("#mailbox-copy"),
+      actorCopy: document.querySelector("#actor-copy"),
+      storeCopy: document.querySelector("#store-copy")
+    };
+
+    function stopAutoplay() {
+      clearInterval(timer);
+      timer = null;
+      elements.autoplay.setAttribute("aria-pressed", "false");
+      elements.autoplay.textContent = "▶ Reproducir";
+    }
+
+    function render(announce = true) {
+      const steps = tours[operation];
+      const step = steps[index];
+      const actor = step.actor || "instancia v1";
+
+      elements.stepCount.textContent = `Paso ${index + 1} de ${steps.length}`;
+      elements.title.textContent = step.title;
+      elements.copy.textContent = step.copy;
+      elements.fact.innerHTML = `<strong>Regla:</strong> ${step.fact}`;
+      elements.stateBadge.textContent = step.state;
+      elements.stateBadge.className = `tag ${step.state === "Stopped" ? "open" : step.state === "Stopping" ? "limit" : "closed"}`;
+      statePills.forEach(pill => pill.classList.toggle("active", pill.dataset.state === step.state));
+      boxes.forEach(box => box.classList.toggle("active", step.active.includes(box.dataset.box)));
+
+      elements.queue.replaceChildren();
+      if (step.queue) {
+        for (let message = 1; message <= step.queue; message++) {
+          const envelope = document.createElement("span");
+          envelope.className = "envelope";
+          envelope.textContent = `E${message}`;
+          envelope.setAttribute("aria-label", `Envelope ${message}`);
+          elements.queue.append(envelope);
+        }
+      } else {
+        const empty = document.createElement("span");
+        empty.className = "queue-empty";
+        empty.textContent = "Sin mensajes pendientes";
+        elements.queue.append(empty);
+      }
+
+      elements.mailboxCopy.textContent = step.queue ? `${step.queue} Envelope${step.queue > 1 ? "s" : ""} pendiente${step.queue > 1 ? "s" : ""}.` : "Lista para recibir.";
+      elements.actorVersion.textContent = actor;
+      elements.actorCopy.textContent = actor === "sin instancia" ? "La limpieza terminó." : "Instancia mutable actual.";
+      elements.storeCopy.textContent = step.store || "Clave: counter · último snapshot válido.";
+      elements.callerTitle.textContent = operation === "ask" ? "Application + Ask" : "Application";
+      elements.callerCopy.textContent = step.caller || "Invoca una operación mediante la referencia.";
+
+      if (actor !== lastActor) {
+        elements.actorVersion.classList.remove("changed");
+        void elements.actorVersion.offsetWidth;
+        elements.actorVersion.classList.add("changed");
+        lastActor = actor;
+      }
+
+      elements.progress.replaceChildren(...steps.map((_, position) => {
+        const dot = document.createElement("span");
+        dot.className = `dot${position < index ? " done" : ""}${position === index ? " current" : ""}`;
+        return dot;
+      }));
+      elements.previous.disabled = index === 0;
+      elements.next.disabled = index === steps.length - 1;
+      if (announce) elements.announcer.textContent = `${elements.stepCount.textContent}: ${step.title}. Estado ${step.state}.`;
+    }
+
+    function selectOperation(name) {
+      stopAutoplay();
+      operation = name;
+      index = 0;
+      lastActor = "instancia v1";
+      operationButtons.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.operation === name)));
+      render();
+    }
+
+    operationButtons.forEach(button => button.addEventListener("click", () => selectOperation(button.dataset.operation)));
+    elements.previous.addEventListener("click", () => { if (index > 0) { index--; render(); } });
+    elements.next.addEventListener("click", () => { if (index < tours[operation].length - 1) { index++; render(); } });
+    elements.reset.addEventListener("click", () => { stopAutoplay(); index = 0; render(); });
+    elements.autoplay.addEventListener("click", () => {
+      if (timer) return stopAutoplay();
+      if (index === tours[operation].length - 1) index = 0;
+      elements.autoplay.setAttribute("aria-pressed", "true");
+      elements.autoplay.textContent = "Ⅱ Pausar";
+      render();
+      timer = setInterval(() => {
+        if (index === tours[operation].length - 1) return stopAutoplay();
+        index++;
+        render();
+      }, reducedMotion ? 2600 : 1800);
+    });
+
+    render(false);
+  </script>
+</body>
+</html>
