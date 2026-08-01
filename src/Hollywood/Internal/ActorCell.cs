@@ -1,7 +1,12 @@
+#nullable enable
+
+using System.Diagnostics;
+
 namespace Hollywood;
 
 internal class ActorCell
 {
+    private static readonly AsyncLocal<ActorCell?> _current = new();
     private readonly Func<Actor> _actorFactory;
     private readonly Lock _gate = new();
     private readonly Mailbox _mailbox = new();
@@ -9,6 +14,7 @@ internal class ActorCell
     private readonly TaskCompletionSource<IActorRef> _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Actor? _actor;
+    private ActorSystem? _owner;
     private Task? _loop;
     private ActorCellState _state = ActorCellState.Accepting;
 
@@ -22,12 +28,21 @@ internal class ActorCell
 
     internal string Name { get; }
     internal IActorRef Self { get; }
+    internal static IActorRef? CurrentSelf => _current.Value?.Self;
+
+    internal void AttachOwner(ActorSystem owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        _owner = owner;
+    }
+
+    internal bool BelongsTo(ActorSystem owner) => ReferenceEquals(_owner, owner);
 
     internal Task<IActorRef> StartAsync(CancellationToken cancellationToken)
     {
         lock (_gate)
         {
-            _loop ??= RunAsync();
+            _loop ??= RunAsync(cancellationToken);
         }
 
         return AwaitReadyAsync(cancellationToken);
@@ -60,9 +75,11 @@ internal class ActorCell
 
     protected virtual Envelope CreateEnvelope(object message) => new(message);
 
-    protected virtual ValueTask ProcessAsync(Envelope envelope) => _actor!.DispatchAsync(envelope.Message);
+    protected virtual ValueTask ProcessAsync(Envelope envelope) =>
+        _actor!.DispatchAsync(envelope.Message);
 
-    private async Task<IActorRef> AwaitReadyAsync(CancellationToken cancellationToken)
+    private async Task<IActorRef> AwaitReadyAsync(
+        CancellationToken cancellationToken)
     {
         try
         {
@@ -75,13 +92,21 @@ internal class ActorCell
         }
     }
 
-    private async Task RunAsync()
+    private async Task RunAsync(CancellationToken cancellationToken)
     {
         await Task.Yield();
 
         try
         {
-            _actor = _actorFactory() ?? throw new InvalidOperationException("The actor factory returned null.");
+            cancellationToken.ThrowIfCancellationRequested();
+            _actor = InvokeWithCurrent(_actorFactory)
+                ?? throw new InvalidOperationException(
+                    "The actor factory returned null.");
+            cancellationToken.ThrowIfCancellationRequested();
+            _actor.SetSelf(Self);
+            await InvokeWithCurrentAsync(
+                () => _actor.RunPreStartAsync(cancellationToken));
+            cancellationToken.ThrowIfCancellationRequested();
             _ready.TrySetResult(Self);
 
             while (await _mailbox.WaitToReadAsync())
@@ -115,6 +140,21 @@ internal class ActorCell
                 _mailbox.Complete();
             }
 
+            if (_actor is not null)
+            {
+                try
+                {
+                    await InvokeWithCurrentAsync(_actor.RunPostStopAsync);
+                }
+                catch (Exception exception)
+                {
+                    Trace.TraceError(
+                        "Actor cleanup failed for '{0}': {1}",
+                        Name,
+                        exception);
+                }
+            }
+
             _mailbox.Discard();
             lock (_gate)
             {
@@ -123,6 +163,34 @@ internal class ActorCell
 
             _stoppedCallback(this);
             _stopped.TrySetResult();
+        }
+    }
+
+    private T InvokeWithCurrent<T>(Func<T> action)
+    {
+        var previous = _current.Value;
+        _current.Value = this;
+        try
+        {
+            return action();
+        }
+        finally
+        {
+            _current.Value = previous;
+        }
+    }
+
+    private async ValueTask InvokeWithCurrentAsync(Func<ValueTask> action)
+    {
+        var previous = _current.Value;
+        _current.Value = this;
+        try
+        {
+            await action();
+        }
+        finally
+        {
+            _current.Value = previous;
         }
     }
 }
