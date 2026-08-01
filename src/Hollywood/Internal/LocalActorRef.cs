@@ -1,3 +1,5 @@
+#nullable enable
+
 namespace Hollywood;
 
 internal sealed class LocalActorRef : IActorRef

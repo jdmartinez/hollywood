@@ -1,3 +1,5 @@
+#nullable enable
+
 using System.Diagnostics;
 
 namespace Hollywood;
@@ -9,19 +11,14 @@ internal class ActorCell
     private readonly Lock _gate = new();
     private readonly Mailbox _mailbox = new();
     private readonly Action<ActorCell> _stoppedCallback;
-    private readonly TaskCompletionSource<IActorRef> _ready = new(
-        TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly TaskCompletionSource _stopped = new(
-        TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<IActorRef> _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Actor? _actor;
     private ActorSystem? _owner;
     private Task? _loop;
     private ActorCellState _state = ActorCellState.Accepting;
 
-    internal ActorCell(
-        string name,
-        Func<Actor> actorFactory,
-        Action<ActorCell> stoppedCallback)
+    internal ActorCell(string name, Func<Actor> actorFactory, Action<ActorCell> stoppedCallback)
     {
         Name = name;
         _actorFactory = actorFactory;
