@@ -76,7 +76,9 @@ internal class ActorCell
     protected virtual Envelope CreateEnvelope(object message) => new(message);
 
     protected virtual ValueTask ProcessAsync(Envelope envelope) =>
-        _actor!.DispatchAsync(envelope.Message);
+        InvokeActorAsync(
+            ActorInvocationPhase.Message,
+            () => _actor!.DispatchAsync(envelope.Message));
 
     private async Task<IActorRef> AwaitReadyAsync(
         CancellationToken cancellationToken)
@@ -104,7 +106,8 @@ internal class ActorCell
                     "The actor factory returned null.");
             cancellationToken.ThrowIfCancellationRequested();
             _actor.SetSelf(Self);
-            await InvokeWithCurrentAsync(
+            await InvokeActorAsync(
+                ActorInvocationPhase.Startup,
                 () => _actor.RunPreStartAsync(cancellationToken));
             cancellationToken.ThrowIfCancellationRequested();
             _ready.TrySetResult(Self);
@@ -144,7 +147,9 @@ internal class ActorCell
             {
                 try
                 {
-                    await InvokeWithCurrentAsync(_actor.RunPostStopAsync);
+                    await InvokeActorAsync(
+                        ActorInvocationPhase.Cleanup,
+                        _actor.RunPostStopAsync);
                 }
                 catch (Exception exception)
                 {
@@ -180,16 +185,20 @@ internal class ActorCell
         }
     }
 
-    private async ValueTask InvokeWithCurrentAsync(Func<ValueTask> action)
+    private async ValueTask InvokeActorAsync(
+        ActorInvocationPhase phase,
+        Func<ValueTask> action)
     {
         var previous = _current.Value;
         _current.Value = this;
+        var invocation = ActorInvocation.Enter(_actor!, phase);
         try
         {
             await action();
         }
         finally
         {
+            invocation.Dispose();
             _current.Value = previous;
         }
     }
