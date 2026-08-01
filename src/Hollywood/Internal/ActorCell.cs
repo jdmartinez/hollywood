@@ -150,7 +150,7 @@ internal class ActorCell
 
             while (await _mailbox.WaitToReadAsync())
             {
-                Envelope? envelope;
+                Envelope envelope;
                 lock (_gate)
                 {
                     if (_state != ActorCellState.Accepting)
@@ -164,7 +164,7 @@ internal class ActorCell
                     }
                 }
 
-                await ProcessAsync(envelope!);
+                await ProcessAsync(envelope);
             }
         }
         catch (Exception exception)
