@@ -15,7 +15,6 @@ internal class ActorCell
     private Actor? _actor;
     private ActorSystem? _owner;
     private Task? _loop;
-    private IActorRef _sender = ActorRefs.Nobody;
     private ActorCellState _state = ActorCellState.Accepting;
 
     internal ActorCell(string name, Func<Actor> actorFactory, Action<ActorCell> stoppedCallback)
@@ -28,7 +27,6 @@ internal class ActorCell
 
     internal string Name { get; }
     internal IActorRef Self { get; }
-    internal IActorRef CurrentSender => _sender;
 
     internal void AttachOwner(ActorSystem owner)
     {
@@ -82,7 +80,7 @@ internal class ActorCell
 
     protected virtual ValueTask ProcessAsync(Envelope envelope) =>
         InvokeActorAsync(
-            ActorInvocationPhase.Message,
+            new MessageInvocationPhase(envelope.Sender),
             () => _actor!.DispatchAsync(envelope.Message));
 
     private async Task<IActorRef> AwaitReadyAsync(
@@ -107,14 +105,14 @@ internal class ActorCell
         {
             cancellationToken.ThrowIfCancellationRequested();
             _actor = InvokeActor(
-                ActorInvocationPhase.Construction,
+                ConstructionInvocationPhase.Instance,
                 _actorFactory)
                 ?? throw new InvalidOperationException(
                     "The actor factory returned null.");
             cancellationToken.ThrowIfCancellationRequested();
             _actor.SetSelf(Self);
             await InvokeActorAsync(
-                ActorInvocationPhase.Startup,
+                StartupInvocationPhase.Instance,
                 () => _actor.RunPreStartAsync(cancellationToken));
             cancellationToken.ThrowIfCancellationRequested();
             _ready.TrySetResult(Self);
@@ -133,18 +131,9 @@ internal class ActorCell
                     {
                         continue;
                     }
-
-                    _sender = envelope!.Sender;
                 }
 
-                try
-                {
-                    await ProcessAsync(envelope!);
-                }
-                finally
-                {
-                    _sender = ActorRefs.Nobody;
-                }
+                await ProcessAsync(envelope!);
             }
         }
         catch (Exception exception)
@@ -164,7 +153,7 @@ internal class ActorCell
                 try
                 {
                     await InvokeActorAsync(
-                        ActorInvocationPhase.Cleanup,
+                        CleanupInvocationPhase.Instance,
                         _actor.RunPostStopAsync);
                 }
                 catch (Exception exception)
@@ -176,7 +165,6 @@ internal class ActorCell
                 }
             }
 
-            _sender = ActorRefs.Nobody;
             _mailbox.Discard();
             lock (_gate)
             {
