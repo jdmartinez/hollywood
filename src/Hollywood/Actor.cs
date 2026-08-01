@@ -1,5 +1,7 @@
 #nullable enable
 
+using System.Diagnostics;
+
 namespace Hollywood;
 
 /// <summary>
@@ -7,8 +9,10 @@ namespace Hollywood;
 /// </summary>
 public abstract class Actor
 {
-    private readonly List<(Type MessageType, Func<object, ValueTask> Invoke)> _handlers = [];
+    private List<MessageHandler> _handlers = [];
+    private List<MessageHandler>? _configurationHandlers;
     private IActorRef? _self;
+    private bool _configurationComplete;
 
     /// <summary>
     /// Initializes a new actor.
@@ -37,6 +41,7 @@ public abstract class Actor
     {
         ArgumentNullException.ThrowIfNull(self);
         _self = self;
+        _configurationComplete = true;
     }
 
     internal ValueTask RunPreStartAsync(CancellationToken cancellationToken) =>
@@ -52,12 +57,11 @@ public abstract class Actor
     protected void Receive<T>(Action<T> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        _handlers.Add((typeof(T), message =>
+        Register(typeof(T), message =>
         {
             handler((T)message);
             return ValueTask.CompletedTask;
-        }
-        ));
+        });
     }
 
     /// <summary>
@@ -68,19 +72,109 @@ public abstract class Actor
     protected void Receive<T>(Func<T, ValueTask> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        _handlers.Add((typeof(T), message => handler((T)message)));
+        Register(typeof(T), message => handler((T)message));
+    }
+
+    /// <summary>
+    /// Registers an asynchronous message handler.
+    /// </summary>
+    /// <typeparam name="T">The handler accepts this message type.</typeparam>
+    /// <param name="handler">The actor awaits this handler for a compatible message.</param>
+    protected void ReceiveAsync<T>(Func<T, ValueTask> handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        Register(typeof(T), message => handler((T)message));
+    }
+
+    /// <summary>
+    /// Replaces the complete active message handler set.
+    /// </summary>
+    /// <param name="configure">The action registers the replacement handlers.</param>
+    protected void Become(Action configure)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+
+        if (_configurationComplete && !ActorInvocation.CanBecome(this))
+        {
+            return;
+        }
+
+        var replacement = new List<MessageHandler>();
+        var previous = _configurationHandlers;
+        _configurationHandlers = replacement;
+        try
+        {
+            configure();
+            _handlers = replacement;
+        }
+        finally
+        {
+            _configurationHandlers = previous;
+        }
+    }
+
+    /// <summary>
+    /// Reports a message as unhandled.
+    /// </summary>
+    /// <param name="message">The message that the actor did not handle.</param>
+    protected void Unhandled(object message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        var invocation = ActorInvocation.RequireMessage(this);
+        if (!invocation.TryMarkUnhandled())
+        {
+            return;
+        }
+
+        var actorType = GetType().FullName ?? GetType().Name;
+        var messageType = message.GetType().FullName ?? message.GetType().Name;
+        Trace.TraceWarning(
+            "Actor '{0}' of type '{1}' did not handle message type '{2}'.",
+            Self.Name,
+            actorType,
+            messageType);
     }
 
     internal async ValueTask DispatchAsync(object message)
     {
         var messageType = message.GetType();
-        foreach (var (MessageType, Invoke) in _handlers)
+        foreach (var handler in _handlers)
         {
-            if (MessageType.IsAssignableFrom(messageType))
+            if (handler.MessageType.IsAssignableFrom(messageType))
             {
-                await Invoke(message);
+                await handler.Invoke(message);
                 return;
             }
         }
+
+        Unhandled(message);
     }
+
+    private void Register(Type messageType, Func<object, ValueTask> handler)
+    {
+        if (_configurationComplete && _configurationHandlers is null)
+        {
+            throw new InvalidOperationException(
+                "Message handlers can only be registered during actor construction or behaviour configuration.");
+        }
+
+        var handlers = _configurationHandlers ?? _handlers;
+        if (handlers.Any(candidate => candidate.MessageType == messageType))
+        {
+            throw new InvalidOperationException(
+                $"A handler for '{messageType}' is already registered.");
+        }
+
+        if (handlers.Any(candidate => candidate.MessageType == typeof(object)))
+        {
+            throw new InvalidOperationException(
+                "No handler can follow an object handler.");
+        }
+
+        handlers.Add(new MessageHandler(messageType, handler));
+    }
+
+    private sealed record MessageHandler(
+        Type MessageType,
+        Func<object, ValueTask> Invoke);
 }
