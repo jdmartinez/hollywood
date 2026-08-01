@@ -1,5 +1,3 @@
-#nullable enable
-
 internal sealed class ScenarioResult(string name)
 {
     public string Name { get; } = name;

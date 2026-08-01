@@ -1,5 +1,3 @@
-#nullable enable
-
 using System.Threading.Channels;
 
 namespace Hollywood;
@@ -25,9 +23,7 @@ internal sealed class Mailbox
 
     internal bool Enqueue(Envelope envelope) => _channel.Writer.TryWrite(envelope);
 
-    internal bool TryTake(out Envelope? envelope) =>
-        _channel.Reader.TryRead(out envelope);
+    internal bool TryTake(out Envelope? envelope) => _channel.Reader.TryRead(out envelope);
 
-    internal ValueTask<bool> WaitToReadAsync() =>
-        _channel.Reader.WaitToReadAsync();
+    internal ValueTask<bool> WaitToReadAsync() => _channel.Reader.WaitToReadAsync();
 }

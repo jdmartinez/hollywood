@@ -1,25 +1,18 @@
-#nullable enable
-
 namespace Hollywood;
 
 internal class ActorCell
 {
     private readonly Func<Actor> _actorFactory;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly Mailbox _mailbox = new();
-    private readonly TaskCompletionSource<IActorRef> _ready = new(
-        TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Action<ActorCell> _stoppedCallback;
-    private readonly TaskCompletionSource _stopped = new(
-        TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<IActorRef> _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Actor? _actor;
     private Task? _loop;
     private ActorCellState _state = ActorCellState.Accepting;
 
-    internal ActorCell(
-        string name,
-        Func<Actor> actorFactory,
-        Action<ActorCell> stoppedCallback)
+    internal ActorCell(string name, Func<Actor> actorFactory, Action<ActorCell> stoppedCallback)
     {
         Name = name;
         _actorFactory = actorFactory;
@@ -67,8 +60,7 @@ internal class ActorCell
 
     protected virtual Envelope CreateEnvelope(object message) => new(message);
 
-    protected virtual ValueTask ProcessAsync(Envelope envelope) =>
-        _actor!.DispatchAsync(envelope.Message);
+    protected virtual ValueTask ProcessAsync(Envelope envelope) => _actor!.DispatchAsync(envelope.Message);
 
     private async Task<IActorRef> AwaitReadyAsync(CancellationToken cancellationToken)
     {
@@ -89,9 +81,7 @@ internal class ActorCell
 
         try
         {
-            _actor = _actorFactory()
-                ?? throw new InvalidOperationException(
-                    "The actor factory returned null.");
+            _actor = _actorFactory() ?? throw new InvalidOperationException("The actor factory returned null.");
             _ready.TrySetResult(Self);
 
             while (await _mailbox.WaitToReadAsync())

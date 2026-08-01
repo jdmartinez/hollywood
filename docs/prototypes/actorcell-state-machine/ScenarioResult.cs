@@ -1,5 +1,3 @@
-#nullable enable
-
 using ActorCellStateMachinePrototype;
 
 internal sealed class ScenarioResult(string name)

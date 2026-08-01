@@ -1,5 +1,3 @@
-#nullable enable
-
 namespace Hollywood.Tests;
 
 public sealed class DirectActorPathTests

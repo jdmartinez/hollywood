@@ -1,5 +1,3 @@
-#nullable enable
-
 namespace Hollywood;
 
 /// <summary>
@@ -37,22 +35,20 @@ public abstract class Actor
     /// </summary>
     /// <typeparam name="T">The handler accepts this message type.</typeparam>
     /// <param name="handler">The actor awaits this handler for a compatible message.</param>
-    protected void ReceiveAsync<T>(Func<T, ValueTask> handler)
+    protected void Receive<T>(Func<T, ValueTask> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        _handlers.Add((
-            typeof(T),
-            message => handler((T)message)));
+        _handlers.Add((typeof(T), message => handler((T)message)));
     }
 
     internal async ValueTask DispatchAsync(object message)
     {
         var messageType = message.GetType();
-        foreach (var handler in _handlers)
+        foreach (var (MessageType, Invoke) in _handlers)
         {
-            if (handler.MessageType.IsAssignableFrom(messageType))
+            if (MessageType.IsAssignableFrom(messageType))
             {
-                await handler.Invoke(message);
+                await Invoke(message);
                 return;
             }
         }

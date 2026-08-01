@@ -1,5 +1,3 @@
-#nullable enable
-
 internal sealed class AsyncGate
 {
     private readonly TaskCompletionSource _entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
