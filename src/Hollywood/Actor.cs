@@ -6,6 +6,7 @@ namespace Hollywood;
 public abstract class Actor
 {
     private readonly List<(Type MessageType, Func<object, ValueTask> Invoke)> _handlers = [];
+    private IActorRef? _self;
 
     /// <summary>
     /// Initializes a new actor.
@@ -13,6 +14,33 @@ public abstract class Actor
     protected Actor()
     {
     }
+
+    /// <summary>
+    /// Gets this actor's stable reference.
+    /// </summary>
+    protected IActorRef Self => _self ?? ActorCell.CurrentSelf ?? throw new InvalidOperationException("The actor is not active in an actor system.");
+
+    /// <summary>
+    /// Runs before the actor can process messages.
+    /// </summary>
+    /// <param name="cancellationToken">The token cancels startup work.</param>
+    protected virtual ValueTask PreStartAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
+
+    /// <summary>
+    /// Runs when the actor instance stops.
+    /// </summary>
+    protected virtual ValueTask PostStopAsync() => ValueTask.CompletedTask;
+
+    internal void SetSelf(IActorRef self)
+    {
+        ArgumentNullException.ThrowIfNull(self);
+        _self = self;
+    }
+
+    internal ValueTask RunPreStartAsync(CancellationToken cancellationToken) =>
+        PreStartAsync(cancellationToken);
+
+    internal ValueTask RunPostStopAsync() => PostStopAsync();
 
     /// <summary>
     /// Registers a synchronous message handler.

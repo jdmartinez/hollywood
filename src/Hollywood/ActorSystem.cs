@@ -49,6 +49,7 @@ public sealed class ActorSystem : IAsyncDisposable
         {
             ObjectDisposedException.ThrowIf(_isDisposed, this);
             cell = _actorCellFactory(name, factory, Remove);
+            cell.AttachOwner(this);
             if (!_cells.TryAdd(name, cell))
             {
                 throw new InvalidOperationException(
@@ -57,6 +58,33 @@ public sealed class ActorSystem : IAsyncDisposable
         }
 
         return cell.StartAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Stops one actor and waits for cleanup.
+    /// </summary>
+    /// <param name="actor">The caller supplies the actor reference.</param>
+    /// <param name="cancellationToken">The caller can cancel only the wait.</param>
+    /// <returns>The operation stops the actor.</returns>
+    public async Task StopAsync(
+        IActorRef actor,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        if (ReferenceEquals(actor, ActorRefs.Nobody))
+        {
+            return;
+        }
+
+        if (actor is not LocalActorRef local
+            || !local.Cell.BelongsTo(this))
+        {
+            throw new ArgumentException(
+                "The actor reference does not belong to this system.",
+                nameof(actor));
+        }
+
+        await local.Cell.StopAsync().WaitAsync(cancellationToken);
     }
 
     /// <summary>
