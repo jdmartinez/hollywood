@@ -67,12 +67,43 @@ internal class ActorCell
         {
             if (_state == ActorCellState.Accepting)
             {
-                _state = ActorCellState.Stopping;
-                _mailbox.Complete();
+                if (_ready.Task.IsCompleted)
+                {
+                    RequestStopLocked();
+                }
+                else
+                {
+                    _ = StopAfterReadyAsync();
+                }
             }
         }
 
         return _stopped.Task;
+    }
+
+    private async Task StopAfterReadyAsync()
+    {
+        try
+        {
+            await _ready.Task.ConfigureAwait(false);
+        }
+        catch
+        {
+        }
+
+        lock (_gate)
+        {
+            if (_state == ActorCellState.Accepting)
+            {
+                RequestStopLocked();
+            }
+        }
+    }
+
+    private void RequestStopLocked()
+    {
+        _state = ActorCellState.Stopping;
+        _mailbox.Complete();
     }
 
     protected virtual Envelope CreateEnvelope(object message, IActorRef sender) =>
@@ -144,8 +175,10 @@ internal class ActorCell
         {
             lock (_gate)
             {
-                _state = ActorCellState.Stopping;
-                _mailbox.Complete();
+                if (_state == ActorCellState.Accepting)
+                {
+                    RequestStopLocked();
+                }
             }
 
             if (_actor is not null)
