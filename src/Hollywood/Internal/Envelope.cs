@@ -1,6 +1,15 @@
 namespace Hollywood;
 
-internal sealed class Envelope(object message)
+internal sealed class Envelope
 {
-    internal object Message { get; } = message;
+    internal Envelope(object message, IActorRef sender)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(sender);
+        Message = message;
+        Sender = sender;
+    }
+
+    internal object Message { get; }
+    internal IActorRef Sender { get; }
 }

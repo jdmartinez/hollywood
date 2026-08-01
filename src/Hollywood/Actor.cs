@@ -9,6 +9,7 @@ namespace Hollywood;
 /// </summary>
 public abstract class Actor
 {
+    private readonly ActorInvocation? _constructionInvocation = ActorInvocation.Current;
     private List<MessageHandler> _handlers = [];
     private List<MessageHandler>? _configurationHandlers;
     private IActorRef? _self;
@@ -24,7 +25,17 @@ public abstract class Actor
     /// <summary>
     /// Gets this actor's stable reference.
     /// </summary>
-    protected IActorRef Self => _self ?? ActorCell.CurrentSelf ?? throw new InvalidOperationException("The actor is not active in an actor system.");
+    protected IActorRef Self => _self ?? ActorInvocation.CurrentSelf ?? throw new InvalidOperationException("The actor is not active in an actor system.");
+
+    /// <summary>
+    /// Gets the sender of the current message.
+    /// </summary>
+    protected IActorRef Sender => ActorInvocation.CurrentSender(this);
+
+    /// <summary>
+    /// Requests that this actor stops after the current message.
+    /// </summary>
+    protected void Stop() => ActorInvocation.RequestStop(this);
 
     /// <summary>
     /// Runs before the actor can process messages.
@@ -94,9 +105,17 @@ public abstract class Actor
     {
         ArgumentNullException.ThrowIfNull(configure);
 
-        if (_configurationComplete && !ActorInvocation.CanBecome(this))
+        if (_configurationComplete)
         {
-            return;
+            if (!ActorInvocation.CanBecome(this))
+            {
+                return;
+            }
+        }
+        else if (_constructionInvocation is { IsValid: false })
+        {
+            throw new InvalidOperationException(
+                "Become can only run during active actor work.");
         }
 
         var replacement = new List<MessageHandler>();

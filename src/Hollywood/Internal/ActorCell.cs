@@ -6,7 +6,6 @@ namespace Hollywood;
 
 internal class ActorCell
 {
-    private static readonly AsyncLocal<ActorCell?> _current = new();
     private readonly Func<Actor> _actorFactory;
     private readonly Lock _gate = new();
     private readonly Mailbox _mailbox = new();
@@ -16,6 +15,7 @@ internal class ActorCell
     private Actor? _actor;
     private ActorSystem? _owner;
     private Task? _loop;
+    private IActorRef _sender = ActorRefs.Nobody;
     private ActorCellState _state = ActorCellState.Accepting;
 
     internal ActorCell(string name, Func<Actor> actorFactory, Action<ActorCell> stoppedCallback)
@@ -28,7 +28,7 @@ internal class ActorCell
 
     internal string Name { get; }
     internal IActorRef Self { get; }
-    internal static IActorRef? CurrentSelf => _current.Value?.Self;
+    internal IActorRef CurrentSender => _sender;
 
     internal void AttachOwner(ActorSystem owner)
     {
@@ -48,16 +48,20 @@ internal class ActorCell
         return AwaitReadyAsync(cancellationToken);
     }
 
-    internal virtual void Send(object message)
+    internal void Send(object message, IActorRef sender)
     {
+        ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(sender);
         lock (_gate)
         {
             if (_state == ActorCellState.Accepting)
             {
-                _mailbox.Enqueue(CreateEnvelope(message));
+                _mailbox.Enqueue(CreateEnvelope(message, sender));
             }
         }
     }
+
+    internal void RequestStop() => _ = StopAsync();
 
     internal Task StopAsync()
     {
@@ -73,7 +77,8 @@ internal class ActorCell
         return _stopped.Task;
     }
 
-    protected virtual Envelope CreateEnvelope(object message) => new(message);
+    protected virtual Envelope CreateEnvelope(object message, IActorRef sender) =>
+        new(message, sender);
 
     protected virtual ValueTask ProcessAsync(Envelope envelope) =>
         InvokeActorAsync(
@@ -101,7 +106,9 @@ internal class ActorCell
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            _actor = InvokeWithCurrent(_actorFactory)
+            _actor = InvokeActor(
+                ActorInvocationPhase.Construction,
+                _actorFactory)
                 ?? throw new InvalidOperationException(
                     "The actor factory returned null.");
             cancellationToken.ThrowIfCancellationRequested();
@@ -126,9 +133,18 @@ internal class ActorCell
                     {
                         continue;
                     }
+
+                    _sender = envelope!.Sender;
                 }
 
-                await ProcessAsync(envelope!);
+                try
+                {
+                    await ProcessAsync(envelope!);
+                }
+                finally
+                {
+                    _sender = ActorRefs.Nobody;
+                }
             }
         }
         catch (Exception exception)
@@ -160,6 +176,7 @@ internal class ActorCell
                 }
             }
 
+            _sender = ActorRefs.Nobody;
             _mailbox.Discard();
             lock (_gate)
             {
@@ -171,17 +188,16 @@ internal class ActorCell
         }
     }
 
-    private T InvokeWithCurrent<T>(Func<T> action)
+    private T InvokeActor<T>(ActorInvocationPhase phase, Func<T> action)
     {
-        var previous = _current.Value;
-        _current.Value = this;
+        var invocation = ActorInvocation.Enter(this, null, phase);
         try
         {
             return action();
         }
         finally
         {
-            _current.Value = previous;
+            invocation.Dispose();
         }
     }
 
@@ -189,9 +205,7 @@ internal class ActorCell
         ActorInvocationPhase phase,
         Func<ValueTask> action)
     {
-        var previous = _current.Value;
-        _current.Value = this;
-        var invocation = ActorInvocation.Enter(_actor!, phase);
+        var invocation = ActorInvocation.Enter(this, _actor, phase);
         try
         {
             await action();
@@ -199,7 +213,6 @@ internal class ActorCell
         finally
         {
             invocation.Dispose();
-            _current.Value = previous;
         }
     }
 }
