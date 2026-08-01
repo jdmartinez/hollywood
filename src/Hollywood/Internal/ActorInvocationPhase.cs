@@ -2,9 +2,11 @@
 
 namespace Hollywood;
 
-internal enum ActorInvocationPhase
+internal abstract class ActorInvocationPhase
 {
-    Startup,
-    Message,
-    Cleanup
+    internal virtual IActorRef Sender => ActorRefs.Nobody;
+    internal virtual bool AllowsBecome => false;
+    internal virtual bool AllowsStop => false;
+    internal virtual bool AllowsUnhandled => false;
+    internal virtual bool IsCleanup => false;
 }

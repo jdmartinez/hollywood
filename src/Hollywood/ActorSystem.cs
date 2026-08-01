@@ -86,6 +86,12 @@ public sealed class ActorSystem : IAsyncDisposable
                 nameof(actor));
         }
 
+        if (ActorInvocation.IsCurrent(local.Cell))
+        {
+            throw new InvalidOperationException(
+                "An actor cannot await its own stop.");
+        }
+
         await local.Cell.StopAsync().WaitAsync(cancellationToken);
     }
 

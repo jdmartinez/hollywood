@@ -17,6 +17,13 @@ internal sealed class LocalActorRef : IActorRef
     public void Tell(object message)
     {
         ArgumentNullException.ThrowIfNull(message);
-        Cell.Send(message);
+        Cell.Send(message, ActorInvocation.CurrentSelf ?? ActorRefs.Nobody);
+    }
+
+    public void Tell(object message, IActorRef sender)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(sender);
+        Cell.Send(message, sender);
     }
 }

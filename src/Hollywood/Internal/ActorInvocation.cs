@@ -1,19 +1,89 @@
 #nullable enable
 
+using System.Diagnostics;
+
 namespace Hollywood;
 
 internal sealed class ActorInvocation(
-    Actor actor,
+    ActorCell cell,
+    Actor? actor,
     ActorInvocationPhase phase)
 {
-    private static readonly AsyncLocal<ActorInvocation?> _ambient = new();
-    private bool _isValid = true;
+    private static readonly AsyncLocal<ActorInvocation?> _ambient = new(OnInvocationChanged);
+    private readonly ActorInvocationToken _token = new();
     private bool _unhandledReported;
+    private readonly Activity? _entryActivity = Activity.Current;
+    private Activity? _lastActivity = Activity.Current;
 
-    internal Actor Actor { get; } = actor;
+    static ActorInvocation()
+    {
+        Activity.CurrentChanged += OnActivityChanged;
+    }
+
+    internal ActorCell Cell { get; } = cell;
+    internal Actor? Actor { get; } = actor;
     internal ActorInvocationPhase Phase { get; } = phase;
 
+    internal static ActorInvocation? Current => _ambient.Value;
+
+    internal static IActorRef? CurrentSelf =>
+        _ambient.Value is { IsValid: true } invocation
+            ? invocation.Cell.Self
+            : null;
+
+    internal static IActorRef CurrentSender(Actor actor)
+    {
+        var invocation = _ambient.Value;
+        if (invocation is null
+            || !invocation.IsValid
+            || !ReferenceEquals(invocation.Actor, actor))
+        {
+            return ActorRefs.Nobody;
+        }
+
+        return invocation.Phase.Sender;
+    }
+
+    internal static bool IsCurrent(ActorCell cell) =>
+        _ambient.Value is { IsValid: true } invocation
+        && ReferenceEquals(invocation.Cell, cell);
+
     internal static bool CanBecome(Actor actor)
+    {
+        var invocation = RequireActor(actor, "Become");
+        return invocation.Phase.AllowsBecome;
+    }
+
+    internal static ActorInvocation RequireMessage(Actor actor)
+    {
+        var invocation = RequireActor(actor, "Unhandled");
+        if (!invocation.Phase.AllowsUnhandled)
+        {
+            throw new InvalidOperationException(
+                "Unhandled can only run during message handling.");
+        }
+
+        return invocation;
+    }
+
+    internal static void RequestStop(Actor actor)
+    {
+        var invocation = RequireActor(actor, "Stop");
+        if (invocation.Phase.IsCleanup)
+        {
+            return;
+        }
+
+        if (!invocation.Phase.AllowsStop)
+        {
+            throw new InvalidOperationException(
+                "Stop can only run during message handling.");
+        }
+
+        invocation.Cell.RequestStop();
+    }
+
+    private static ActorInvocation RequireActor(Actor actor, string operation)
     {
         var invocation = _ambient.Value;
         if (invocation is null
@@ -21,25 +91,61 @@ internal sealed class ActorInvocation(
             || !ReferenceEquals(invocation.Actor, actor))
         {
             throw new InvalidOperationException(
-                "Become can only run during active actor work.");
-        }
-
-        return invocation.Phase != ActorInvocationPhase.Cleanup;
-    }
-
-    internal static ActorInvocation RequireMessage(Actor actor)
-    {
-        var invocation = _ambient.Value;
-        if (invocation is null
-            || !invocation.IsValid
-            || !ReferenceEquals(invocation.Actor, actor)
-            || invocation.Phase != ActorInvocationPhase.Message)
-        {
-            throw new InvalidOperationException(
-                "Unhandled can only run during message handling.");
+                $"{operation} can only run during active actor work.");
         }
 
         return invocation;
+    }
+
+    private static void OnInvocationChanged(
+        AsyncLocalValueChangedArgs<ActorInvocation?> arguments)
+    {
+        if (arguments.ThreadContextChanged
+            && arguments.CurrentValue is { IsValid: false })
+        {
+            Activity.Current = null;
+        }
+    }
+
+    private static void OnActivityChanged(
+        object? sender,
+        ActivityChangedEventArgs arguments)
+    {
+        var invocation = _ambient.Value;
+        if (invocation is null)
+        {
+            return;
+        }
+
+        if (invocation.IsValid)
+        {
+            if (arguments.Current is not null)
+            {
+                invocation._lastActivity = arguments.Current;
+            }
+
+            return;
+        }
+
+        if (arguments.Current is not null
+            && invocation.OwnsActivity(arguments.Current))
+        {
+            Activity.Current = null;
+        }
+    }
+
+    private bool OwnsActivity(Activity activity)
+    {
+        for (var current = activity; current is not null; current = current.Parent)
+        {
+            if (ReferenceEquals(current, _entryActivity)
+                || ReferenceEquals(current, _lastActivity))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     internal bool TryMarkUnhandled()
@@ -54,11 +160,12 @@ internal sealed class ActorInvocation(
     }
 
     internal static Scope Enter(
-        Actor actor,
+        ActorCell cell,
+        Actor? actor,
         ActorInvocationPhase phase)
     {
         var previous = _ambient.Value;
-        var current = new ActorInvocation(actor, phase);
+        var current = new ActorInvocation(cell, actor, phase);
         _ambient.Value = current;
         return new Scope(current, previous);
     }
@@ -69,10 +176,10 @@ internal sealed class ActorInvocation(
     {
         public void Dispose()
         {
-            current._isValid = false;
+            current._token.Invalidate();
             _ambient.Value = previous;
         }
     }
 
-    private bool IsValid => _isValid;
+    internal bool IsValid => _token.IsValid;
 }

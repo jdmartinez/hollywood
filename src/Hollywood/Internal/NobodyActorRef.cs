@@ -10,4 +10,10 @@ internal sealed class NobodyActorRef : IActorRef
     {
         ArgumentNullException.ThrowIfNull(message);
     }
+
+    public void Tell(object message, IActorRef sender)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(sender);
+    }
 }
