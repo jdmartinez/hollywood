@@ -97,8 +97,8 @@ public sealed class NamedActorSpawningTests
         Assert.Equal("startup", reference.Name);
     }
 
-    [Fact(DisplayName = "Should_ProcessQueuedStartupMessageBeforeShutdownStopsReservedSpawn_When_ShutdownBeginsDuringStartup")]
-    public async Task Should_ProcessQueuedStartupMessageBeforeShutdownStopsReservedSpawn_When_ShutdownBeginsDuringStartup()
+    [Fact(DisplayName = "Should_DiscardQueuedMessagesBeforeStoppingReservedSpawn_When_ShutdownBeginsDuringStartup")]
+    public async Task Should_DiscardQueuedMessagesBeforeStoppingReservedSpawn_When_ShutdownBeginsDuringStartup()
     {
         await using var system = ActorSystem.Create();
         var preStartStarted = new TaskCompletionSource(
@@ -119,9 +119,11 @@ public sealed class NamedActorSpawningTests
         var dispose = system.DisposeAsync().AsTask();
         releasePreStart.TrySetResult();
 
-        await spawn.WaitAsync(_testTimeout);
-        await received.Task.WaitAsync(_testTimeout);
+        var reference = await spawn.WaitAsync(_testTimeout);
         await dispose.WaitAsync(_testTimeout);
+
+        Assert.Equal("reserved-startup", reference.Name);
+        Assert.False(received.Task.IsCompleted);
     }
 
     [Fact(DisplayName = "Should_ReleaseName_When_FactoryReturnsNull")]

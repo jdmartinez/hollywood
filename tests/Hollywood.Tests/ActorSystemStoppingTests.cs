@@ -69,6 +69,28 @@ public sealed class ActorSystemStoppingTests
         await system.DisposeAsync();
     }
 
+    [Fact(DisplayName = "Should_ReleaseNameAfterCleanupFailure_When_ActorStops")]
+    public async Task Should_ReleaseNameAfterCleanupFailure_When_ActorStops()
+    {
+        await using var system = ActorSystem.Create();
+        var probe = new CleanupProbe();
+        var reference = await system.SpawnAsync(
+            "cleanup-failure",
+            () => new ControlledCleanupActor(
+                probe,
+                new InvalidOperationException("cleanup failure")));
+
+        var stop = system.StopAsync(reference);
+        await probe.Started.Task.WaitAsync(_testTimeout);
+        probe.Release.TrySetResult();
+        await stop.WaitAsync(_testTimeout);
+
+        var replacement = await system.SpawnAsync(
+            "cleanup-failure",
+            () => new EmptyActor());
+        Assert.Equal("cleanup-failure", replacement.Name);
+    }
+
     [Fact(DisplayName = "Should_StopActorsInParallel_When_SystemIsDisposed")]
     public async Task Should_StopActorsInParallel_When_SystemIsDisposed()
     {

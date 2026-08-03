@@ -67,37 +67,11 @@ internal class ActorCell
         {
             if (_state == ActorCellState.Accepting)
             {
-                if (_ready.Task.IsCompleted)
-                {
-                    RequestStopLocked();
-                }
-                else
-                {
-                    _ = StopAfterReadyAsync();
-                }
+                RequestStopLocked();
             }
         }
 
         return _stopped.Task;
-    }
-
-    private async Task StopAfterReadyAsync()
-    {
-        try
-        {
-            await _ready.Task.ConfigureAwait(false);
-        }
-        catch
-        {
-        }
-
-        lock (_gate)
-        {
-            if (_state == ActorCellState.Accepting)
-            {
-                RequestStopLocked();
-            }
-        }
     }
 
     private void RequestStopLocked()
@@ -134,14 +108,13 @@ internal class ActorCell
 
         try
         {
-            cancellationToken.ThrowIfCancellationRequested();
             _actor = InvokeActor(
                 ConstructionInvocationPhase.Instance,
                 _actorFactory)
                 ?? throw new InvalidOperationException(
                     "The actor factory returned null.");
-            cancellationToken.ThrowIfCancellationRequested();
             _actor.SetSelf(Self);
+            cancellationToken.ThrowIfCancellationRequested();
             await InvokeActorAsync(
                 StartupInvocationPhase.Instance,
                 () => _actor.RunPreStartAsync(cancellationToken));
