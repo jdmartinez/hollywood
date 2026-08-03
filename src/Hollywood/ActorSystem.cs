@@ -24,12 +24,22 @@ public sealed class ActorSystem : IAsyncDisposable
     /// <summary>
     /// Creates a direct actor system.
     /// </summary>
+    /// <param name="configure">The optional configuration callback.</param>
     /// <returns>The operation returns a new actor system.</returns>
-    public static ActorSystem Create() => new(
-        static (name, factory, stopped) => new ActorCell(
-            name,
-            factory,
-            stopped));
+    public static ActorSystem Create(
+        Action<HollywoodConfigurationBuilder>? configure = null)
+    {
+        var configuration = new HollywoodConfigurationBuilder();
+        configure?.Invoke(configuration);
+        var failureHandler = configuration.FailureHandler;
+
+        return new ActorSystem(
+            (name, factory, stopped) => new ActorCell(
+                name,
+                factory,
+                stopped,
+                failureHandler));
+    }
 
     /// <summary>
     /// Spawns one actor with a retained factory.
