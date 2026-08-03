@@ -67,12 +67,17 @@ internal class ActorCell
         {
             if (_state == ActorCellState.Accepting)
             {
-                _state = ActorCellState.Stopping;
-                _mailbox.Complete();
+                RequestStopLocked();
             }
         }
 
         return _stopped.Task;
+    }
+
+    private void RequestStopLocked()
+    {
+        _state = ActorCellState.Stopping;
+        _mailbox.Complete();
     }
 
     protected virtual Envelope CreateEnvelope(object message, IActorRef sender) =>
@@ -103,14 +108,13 @@ internal class ActorCell
 
         try
         {
-            cancellationToken.ThrowIfCancellationRequested();
             _actor = InvokeActor(
                 ConstructionInvocationPhase.Instance,
                 _actorFactory)
                 ?? throw new InvalidOperationException(
                     "The actor factory returned null.");
-            cancellationToken.ThrowIfCancellationRequested();
             _actor.SetSelf(Self);
+            cancellationToken.ThrowIfCancellationRequested();
             await InvokeActorAsync(
                 StartupInvocationPhase.Instance,
                 () => _actor.RunPreStartAsync(cancellationToken));
@@ -119,7 +123,7 @@ internal class ActorCell
 
             while (await _mailbox.WaitToReadAsync())
             {
-                Envelope? envelope;
+                Envelope envelope;
                 lock (_gate)
                 {
                     if (_state != ActorCellState.Accepting)
@@ -133,7 +137,7 @@ internal class ActorCell
                     }
                 }
 
-                await ProcessAsync(envelope!);
+                await ProcessAsync(envelope);
             }
         }
         catch (Exception exception)
@@ -144,8 +148,10 @@ internal class ActorCell
         {
             lock (_gate)
             {
-                _state = ActorCellState.Stopping;
-                _mailbox.Complete();
+                if (_state == ActorCellState.Accepting)
+                {
+                    RequestStopLocked();
+                }
             }
 
             if (_actor is not null)

@@ -1,7 +1,5 @@
 #nullable enable
 
-using System.Diagnostics;
-
 namespace Hollywood.Tests;
 
 internal sealed class ContextActor : Actor
@@ -36,7 +34,6 @@ internal sealed class ContextActor : Actor
 
         if (message == "detach")
         {
-            using var activity = new Activity("actor-work").Start();
             _ = RunDetachedAsync();
         }
 
@@ -46,8 +43,6 @@ internal sealed class ContextActor : Actor
     private async Task RunDetachedAsync()
     {
         await _probe.ReleaseDetached.Task;
-        _probe.DetachedActivityValue = Activity.Current;
-        _probe.DetachedActivity.TrySetResult();
         try
         {
             Become(static () => { });

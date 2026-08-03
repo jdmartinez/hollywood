@@ -1,7 +1,5 @@
 #nullable enable
 
-using System.Diagnostics;
-
 namespace Hollywood;
 
 internal sealed class ActorInvocation(
@@ -9,16 +7,9 @@ internal sealed class ActorInvocation(
     Actor? actor,
     ActorInvocationPhase phase)
 {
-    private static readonly AsyncLocal<ActorInvocation?> _ambient = new(OnInvocationChanged);
+    private static readonly AsyncLocal<ActorInvocation?> _ambient = new();
     private readonly ActorInvocationToken _token = new();
     private bool _unhandledReported;
-    private readonly Activity? _entryActivity = Activity.Current;
-    private Activity? _lastActivity = Activity.Current;
-
-    static ActorInvocation()
-    {
-        Activity.CurrentChanged += OnActivityChanged;
-    }
 
     internal ActorCell Cell { get; } = cell;
     internal Actor? Actor { get; } = actor;
@@ -95,57 +86,6 @@ internal sealed class ActorInvocation(
         }
 
         return invocation;
-    }
-
-    private static void OnInvocationChanged(
-        AsyncLocalValueChangedArgs<ActorInvocation?> arguments)
-    {
-        if (arguments.ThreadContextChanged
-            && arguments.CurrentValue is { IsValid: false })
-        {
-            Activity.Current = null;
-        }
-    }
-
-    private static void OnActivityChanged(
-        object? sender,
-        ActivityChangedEventArgs arguments)
-    {
-        var invocation = _ambient.Value;
-        if (invocation is null)
-        {
-            return;
-        }
-
-        if (invocation.IsValid)
-        {
-            if (arguments.Current is not null)
-            {
-                invocation._lastActivity = arguments.Current;
-            }
-
-            return;
-        }
-
-        if (arguments.Current is not null
-            && invocation.OwnsActivity(arguments.Current))
-        {
-            Activity.Current = null;
-        }
-    }
-
-    private bool OwnsActivity(Activity activity)
-    {
-        for (var current = activity; current is not null; current = current.Parent)
-        {
-            if (ReferenceEquals(current, _entryActivity)
-                || ReferenceEquals(current, _lastActivity))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     internal bool TryMarkUnhandled()

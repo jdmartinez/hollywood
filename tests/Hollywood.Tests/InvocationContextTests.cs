@@ -60,12 +60,10 @@ public sealed class InvocationContextTests
         contextProbe.ReleaseDetached.TrySetResult();
 
         await targetProbe.DetachedSender.Task.WaitAsync(_testTimeout);
-        await contextProbe.DetachedActivity.Task.WaitAsync(_testTimeout);
         await contextProbe.DetachedBecomeFailure.Task.WaitAsync(_testTimeout);
         await contextProbe.DetachedStopFailure.Task.WaitAsync(_testTimeout);
 
         Assert.Same(ActorRefs.Nobody, targetProbe.DetachedSenderValue);
-        Assert.Null(contextProbe.DetachedActivityValue);
         Assert.IsType<InvalidOperationException>(contextProbe.DetachedBecomeFailureValue);
         Assert.IsType<InvalidOperationException>(contextProbe.DetachedStopFailureValue);
     }

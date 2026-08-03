@@ -46,20 +46,22 @@ public sealed class ActorSystem : IAsyncDisposable
         ValidateName(name);
         ArgumentNullException.ThrowIfNull(factory);
 
-        ActorCell cell;
+        Task<IActorRef> startTask;
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_isDisposed, this);
-            cell = _actorCellFactory(name, factory, Remove);
+            var cell = _actorCellFactory(name, factory, Remove);
             cell.AttachOwner(this);
             if (!_cells.TryAdd(name, cell))
             {
                 throw new InvalidOperationException(
                     $"An actor named '{name}' already exists.");
             }
+
+            startTask = cell.StartAsync(cancellationToken);
         }
 
-        return cell.StartAsync(cancellationToken);
+        return startTask;
     }
 
     /// <summary>

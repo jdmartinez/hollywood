@@ -1,6 +1,8 @@
+#nullable enable
+
 namespace Hollywood;
 
-internal sealed class Envelope
+internal readonly record struct Envelope
 {
     internal Envelope(object message, IActorRef sender)
     {
