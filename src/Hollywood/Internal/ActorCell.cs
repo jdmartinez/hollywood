@@ -71,24 +71,23 @@ internal class ActorCell
 
     internal Task StopAsync()
     {
-        CancellationTokenSource? restartCancellation = null;
-        lock (_gate)
-        {
-            if (_state == ActorCellState.Accepting)
-            {
-                restartCancellation = RequestStopLocked();
-            }
-        }
-
-        CancelRestart(restartCancellation);
+        CancelRestart(BeginStopping());
         return _stopped.Task;
     }
 
-    private CancellationTokenSource? RequestStopLocked()
+    private CancellationTokenSource? BeginStopping()
     {
-        _state = ActorCellState.Stopping;
-        _mailbox.Complete();
-        return _restartCancellation;
+        lock (_gate)
+        {
+            if (_state != ActorCellState.Accepting)
+            {
+                return null;
+            }
+
+            _state = ActorCellState.Stopping;
+            _mailbox.Complete();
+            return _restartCancellation;
+        }
     }
 
     protected virtual Envelope CreateEnvelope(object message, IActorRef sender) =>
@@ -253,21 +252,14 @@ internal class ActorCell
                     _restartCancellation = null;
                 }
             }
+
+            restartCancellation.Dispose();
         }
     }
 
     private async ValueTask StopAndCleanupAsync()
     {
-        CancellationTokenSource? restartCancellation = null;
-        lock (_gate)
-        {
-            if (_state == ActorCellState.Accepting)
-            {
-                restartCancellation = RequestStopLocked();
-            }
-        }
-
-        CancelRestart(restartCancellation);
+        CancelRestart(BeginStopping());
         var actor = _actor;
         _actor = null;
         if (actor is not null)

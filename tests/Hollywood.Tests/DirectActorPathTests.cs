@@ -1,8 +1,24 @@
+#nullable enable
+
 namespace Hollywood.Tests;
 
 public sealed class DirectActorPathTests
 {
     private static readonly TimeSpan _testTimeout = TimeSpan.FromSeconds(5);
+
+    [Fact(DisplayName = "Should_KeepCreateContracts_When_ConfigurationOverloadExists")]
+    public void Should_KeepCreateContracts_When_ConfigurationOverloadExists()
+    {
+        var parameterless = typeof(ActorSystem).GetMethod(
+            nameof(ActorSystem.Create),
+            Type.EmptyTypes);
+        var configured = typeof(ActorSystem).GetMethod(
+            nameof(ActorSystem.Create),
+            [typeof(Action<HollywoodConfigurationBuilder>)]);
+
+        Assert.NotNull(parameterless);
+        Assert.NotNull(configured);
+    }
 
     [Fact(DisplayName = "Should_ProcessMessage_When_ActorIsSpawned")]
     public async Task Should_ProcessMessage_When_ActorIsSpawned()
