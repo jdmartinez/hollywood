@@ -10,18 +10,26 @@ internal class ActorCell
     private readonly Lock _gate = new();
     private readonly Mailbox _mailbox = new();
     private readonly Action<ActorCell> _stoppedCallback;
+    private readonly Action<ActorFailure>? _failureHandler;
     private readonly TaskCompletionSource<IActorRef> _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Actor? _actor;
     private ActorSystem? _owner;
     private Task? _loop;
+    private Type _actorType = typeof(Actor);
+    private CancellationTokenSource? _restartCancellation;
     private ActorCellState _state = ActorCellState.Accepting;
 
-    internal ActorCell(string name, Func<Actor> actorFactory, Action<ActorCell> stoppedCallback)
+    internal ActorCell(
+        string name,
+        Func<Actor> actorFactory,
+        Action<ActorCell> stoppedCallback,
+        Action<ActorFailure>? failureHandler = null)
     {
         Name = name;
         _actorFactory = actorFactory;
         _stoppedCallback = stoppedCallback;
+        _failureHandler = failureHandler;
         Self = new LocalActorRef(name, this);
     }
 
@@ -63,30 +71,40 @@ internal class ActorCell
 
     internal Task StopAsync()
     {
-        lock (_gate)
-        {
-            if (_state == ActorCellState.Accepting)
-            {
-                RequestStopLocked();
-            }
-        }
-
+        CancelRestart(BeginStopping());
         return _stopped.Task;
     }
 
-    private void RequestStopLocked()
+    private CancellationTokenSource? BeginStopping()
     {
-        _state = ActorCellState.Stopping;
-        _mailbox.Complete();
+        lock (_gate)
+        {
+            if (_state != ActorCellState.Accepting)
+            {
+                return null;
+            }
+
+            _state = ActorCellState.Stopping;
+            _mailbox.Complete();
+            return _restartCancellation;
+        }
     }
 
     protected virtual Envelope CreateEnvelope(object message, IActorRef sender) =>
         new(message, sender);
 
-    protected virtual ValueTask ProcessAsync(Envelope envelope) =>
-        InvokeActorAsync(
+    protected virtual ValueTask ProcessAsync(Envelope envelope)
+    {
+        var actor = _actor
+            ?? throw new InvalidOperationException("The actor instance is not ready.");
+        return InvokeActorAsync(
+            actor,
             new MessageInvocationPhase(envelope.Sender),
-            () => _actor!.DispatchAsync(envelope.Message));
+            () => actor.DispatchAsync(envelope.Message));
+    }
+
+    protected virtual ValueTask<bool> WaitToReadAsync() =>
+        _mailbox.WaitToReadAsync();
 
     private async Task<IActorRef> AwaitReadyAsync(
         CancellationToken cancellationToken)
@@ -108,20 +126,10 @@ internal class ActorCell
 
         try
         {
-            _actor = InvokeActor(
-                ConstructionInvocationPhase.Instance,
-                _actorFactory)
-                ?? throw new InvalidOperationException(
-                    "The actor factory returned null.");
-            _actor.SetSelf(Self);
-            cancellationToken.ThrowIfCancellationRequested();
-            await InvokeActorAsync(
-                StartupInvocationPhase.Instance,
-                () => _actor.RunPreStartAsync(cancellationToken));
-            cancellationToken.ThrowIfCancellationRequested();
+            await StartActorAsync(cancellationToken, previousActor: null);
             _ready.TrySetResult(Self);
 
-            while (await _mailbox.WaitToReadAsync())
+            while (await WaitToReadAsync())
             {
                 Envelope envelope;
                 lock (_gate)
@@ -137,48 +145,223 @@ internal class ActorCell
                     }
                 }
 
-                await ProcessAsync(envelope);
+                try
+                {
+                    await ProcessAsync(envelope);
+                }
+                catch (Exception exception)
+                {
+                    var failure = CreateFailure(
+                        _actor,
+                        envelope.Message.GetType(),
+                        exception);
+                    ReportFailure(failure);
+                    if (ShouldRestart(failure))
+                    {
+                        await RestartAsync();
+                    }
+                }
             }
         }
         catch (Exception exception)
         {
-            _ready.TrySetException(exception);
+            if (_ready.Task.IsCompletedSuccessfully)
+            {
+                ReportFailure(CreateFailure(_actor, null, exception));
+            }
+            else
+            {
+                _ready.TrySetException(exception);
+            }
+        }
+        finally
+        {
+            await StopAndCleanupAsync();
+        }
+    }
+
+    private async ValueTask StartActorAsync(
+        CancellationToken cancellationToken,
+        Actor? previousActor)
+    {
+        if (previousActor is not null)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        var actor = InvokeActor(
+            ConstructionInvocationPhase.Instance,
+            _actorFactory)
+            ?? throw new InvalidOperationException(
+                "The actor factory returned null.");
+        if (previousActor is not null && ReferenceEquals(actor, previousActor))
+        {
+            throw new InvalidOperationException(
+                "The actor factory must return a fresh actor instance.");
+        }
+
+        _actor = actor;
+        _actorType = actor.GetType();
+        actor.SetSelf(Self);
+        cancellationToken.ThrowIfCancellationRequested();
+        await InvokeActorAsync(
+            actor,
+            StartupInvocationPhase.Instance,
+            () => actor.RunPreStartAsync(cancellationToken));
+        cancellationToken.ThrowIfCancellationRequested();
+    }
+
+    private async ValueTask RestartAsync()
+    {
+        var failedActor = _actor;
+        _actor = null;
+        if (failedActor is not null)
+        {
+            await CleanupActorAsync(failedActor);
+        }
+
+        CancellationTokenSource? restartCancellation;
+        lock (_gate)
+        {
+            if (_state != ActorCellState.Accepting)
+            {
+                return;
+            }
+
+            restartCancellation = new CancellationTokenSource();
+            _restartCancellation = restartCancellation;
+        }
+
+        try
+        {
+            try
+            {
+                await StartActorAsync(restartCancellation.Token, failedActor);
+            }
+            catch (OperationCanceledException)
+                when (restartCancellation.IsCancellationRequested && !IsAccepting())
+            {
+            }
         }
         finally
         {
             lock (_gate)
             {
-                if (_state == ActorCellState.Accepting)
+                if (ReferenceEquals(_restartCancellation, restartCancellation))
                 {
-                    RequestStopLocked();
+                    _restartCancellation = null;
                 }
             }
 
-            if (_actor is not null)
-            {
-                try
-                {
-                    await InvokeActorAsync(
-                        CleanupInvocationPhase.Instance,
-                        _actor.RunPostStopAsync);
-                }
-                catch (Exception exception)
-                {
-                    Trace.TraceError(
-                        "Actor cleanup failed for '{0}': {1}",
-                        Name,
-                        exception);
-                }
-            }
+            restartCancellation.Dispose();
+        }
+    }
 
-            _mailbox.Discard();
-            lock (_gate)
-            {
-                _state = ActorCellState.Stopped;
-            }
+    private async ValueTask StopAndCleanupAsync()
+    {
+        CancelRestart(BeginStopping());
+        var actor = _actor;
+        _actor = null;
+        if (actor is not null)
+        {
+            await CleanupActorAsync(actor);
+        }
 
+        _mailbox.Discard();
+        lock (_gate)
+        {
+            _state = ActorCellState.Stopped;
+        }
+
+        try
+        {
             _stoppedCallback(this);
+        }
+        catch (Exception exception)
+        {
+            Trace.TraceError("Actor stop callback failed for '{0}': {1}", Name, exception);
+        }
+        finally
+        {
             _stopped.TrySetResult();
+        }
+    }
+
+    private async ValueTask CleanupActorAsync(Actor actor)
+    {
+        try
+        {
+            await InvokeActorAsync(
+                actor,
+                CleanupInvocationPhase.Instance,
+                actor.RunPostStopAsync);
+        }
+        catch (Exception exception)
+        {
+            ReportFailure(CreateFailure(actor, null, exception));
+        }
+    }
+
+    private static void CancelRestart(CancellationTokenSource? cancellation)
+    {
+        try
+        {
+            cancellation?.Cancel();
+        }
+        catch
+        {
+        }
+    }
+
+    private bool IsAccepting()
+    {
+        lock (_gate)
+        {
+            return _state == ActorCellState.Accepting;
+        }
+    }
+
+    private bool ShouldRestart(ActorFailure failure)
+    {
+        if (failure.MessageType is null)
+        {
+            return false;
+        }
+
+        return IsAccepting();
+    }
+
+    private ActorFailure CreateFailure(
+        Actor? actor,
+        Type? messageType,
+        Exception exception) =>
+        new(
+            Name,
+            actor?.GetType() ?? _actor?.GetType() ?? _actorType,
+            messageType,
+            exception);
+
+    private void ReportFailure(ActorFailure failure)
+    {
+        try
+        {
+            if (_failureHandler is not null)
+            {
+                _failureHandler(failure);
+                return;
+            }
+
+            var actorType = failure.ActorType.FullName ?? failure.ActorType.Name;
+            var messageType = failure.MessageType?.FullName ?? "none";
+            Trace.TraceError(
+                "Actor '{0}' of type '{1}' failed for message type '{2}': {3}",
+                failure.ActorName,
+                actorType,
+                messageType,
+                failure.Exception);
+        }
+        catch
+        {
         }
     }
 
@@ -196,10 +379,11 @@ internal class ActorCell
     }
 
     private async ValueTask InvokeActorAsync(
+        Actor actor,
         ActorInvocationPhase phase,
         Func<ValueTask> action)
     {
-        var invocation = ActorInvocation.Enter(this, _actor, phase);
+        var invocation = ActorInvocation.Enter(this, actor, phase);
         try
         {
             await action();

@@ -12,7 +12,7 @@ public sealed class ActorSystem : IAsyncDisposable
     private readonly ActorCellFactory _actorCellFactory;
     private readonly ConcurrentDictionary<string, ActorCell> _cells =
         new(StringComparer.Ordinal);
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private Task? _disposeTask;
     private bool _isDisposed;
 
@@ -25,11 +25,27 @@ public sealed class ActorSystem : IAsyncDisposable
     /// Creates a direct actor system.
     /// </summary>
     /// <returns>The operation returns a new actor system.</returns>
-    public static ActorSystem Create() => new(
-        static (name, factory, stopped) => new ActorCell(
-            name,
-            factory,
-            stopped));
+    public static ActorSystem Create() => Create(configure: null);
+
+    /// <summary>
+    /// Creates a configured direct actor system.
+    /// </summary>
+    /// <param name="configure">The optional configuration callback.</param>
+    /// <returns>The operation returns a new actor system.</returns>
+    public static ActorSystem Create(
+        Action<HollywoodConfigurationBuilder>? configure)
+    {
+        var configuration = new HollywoodConfigurationBuilder();
+        configure?.Invoke(configuration);
+        var failureHandler = configuration.FailureHandler;
+
+        return new ActorSystem(
+            (name, factory, stopped) => new ActorCell(
+                name,
+                factory,
+                stopped,
+                failureHandler));
+    }
 
     /// <summary>
     /// Spawns one actor with a retained factory.
